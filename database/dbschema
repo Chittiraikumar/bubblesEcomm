@@ -1,0 +1,81 @@
+CREATE DATABASE pm2_bubbles_ecomm_auth_db;
+USE pm2_bubbles_ecomm_auth_db;
+
+-- 1️⃣ Users Table (No Change)
+CREATE TABLE users (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    uuid VARCHAR(36) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    phone VARCHAR(20) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    store_id INT DEFAULT NULL,  -- Reference only (No FK Constraint)
+    is_deleted BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- 2️⃣ Roles Table (Owner, Admin, Manager, Employee, Customer)
+CREATE TABLE roles (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name ENUM('owner', 'admin', 'manager', 'employee', 'customer') UNIQUE NOT NULL
+);
+
+-- 3️⃣ User Roles Table (Assign a user to a role)
+CREATE TABLE user_roles (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    role_id INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
+);
+
+-- 4️⃣ Permissions Table (Predefined permissions like 'create', 'edit', 'delete')
+CREATE TABLE permissions (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    feature VARCHAR(255) NOT NULL,  -- Example: 'products', 'transactions', 'employees'
+    action ENUM('view', 'edit', 'delete', 'create') NOT NULL
+);
+
+-- 5️⃣ Role-Based Permission Table (Assign permissions to roles)
+CREATE TABLE role_permissions (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    role_id INT NOT NULL,
+    permission_id INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
+    FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE
+);
+
+
+
+CREATE DATABASE pm2_bubbles_ecomm_store_db;
+USE pm2_bubbles_ecomm_store_db;
+
+CREATE TABLE stores (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    uuid VARCHAR(36) UNIQUE NOT NULL,
+    store_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(20) UNIQUE NOT NULL,
+    domain_name VARCHAR(255) UNIQUE NOT NULL,  -- Store's domain
+    location VARCHAR(255),
+    address TEXT,
+    is_deleted BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+
+
+
+
+CREATE DATABASE pm2_bubbles_ecomm_product_db;
+USE pm2_bubbles_ecomm_product_db;
+
+CREATE DATABASE pm2_bubbles_ecomm_cart_db;
+USE pm2_bubbles_ecomm_cart_db;
+
+CREATE DATABASE pm2_bubbles_ecomm_order_db;
+USE pm2_bubbles_ecomm_order_db;

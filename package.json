@@ -1,0 +1,31 @@
+{
+    "name": "my-microservices-app",
+    "version": "1.0.0",
+    "description": "A microservices-based application with Express.js, MySQL, and PM2 clustering",
+    "main": "server.js",
+    "scripts": {
+        "start": "node server.js",
+        "dev": "nodemon server.js",
+        "pm2:start": "pm2 start pm2/ecosystem.config.js --env development",
+        "pm2:stop": "pm2 stop pm2/ecosystem.config.js",
+        "pm2:restart": "pm2 restart pm2/ecosystem.config.js"
+    },
+    "dependencies": {
+        "axios": "^1.8.1",
+        "bcryptjs": "^2.4.3",
+        "body-parser": "^1.20.3",
+        "cors": "^2.8.5",
+        "dotenv": "^16.4.7",
+        "express": "^4.21.2",
+        "express-http-proxy": "^2.1.1",
+        "express-validator": "^7.2.1",
+        "helmet": "^6.1.5",
+        "jsonwebtoken": "^9.0.2",
+        "morgan": "^1.10.0",
+        "mysql2": "^3.12.0"
+    },
+    "devDependencies": {
+        "nodemon": "^3.0.0",
+        "pm2": "^5.4.3"
+    }
+}
