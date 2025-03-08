@@ -1,12 +1,23 @@
 const pool = require("../../../database/db-config");
 
-// Create User and Assign Role
-exports.createUser = async (name, phone, email, hashedPassword, roleId, storeId) => {
-    const connection = await pool.getConnection();
+const createUser = async (connection, name, phone, email, hashedPassword, roleId, storeId) => {
     try {
+        console.log("🔍 Debugging createUser Input:", { name, phone, email, hashedPassword, roleId, storeId });
+
         await connection.beginTransaction();
 
-        // Insert into users table
+        // ✅ **Check if user already exists**
+        const [existingUsers] = await connection.query(
+            "SELECT id FROM users WHERE phone = ? OR email = ?",
+            [phone, email]
+        );
+
+        if (existingUsers.length > 0) {
+            console.error("❌ Error: Duplicate phone or email detected.");
+            throw new Error("User with this phone or email already exists.");
+        }
+
+        // ✅ **Insert new user**
         const [result] = await connection.query(
             "INSERT INTO users (uuid, name, phone, email, password, store_id) VALUES (UUID(), ?, ?, ?, ?, ?)",
             [name, phone, email, hashedPassword, storeId || null]
@@ -14,7 +25,7 @@ exports.createUser = async (name, phone, email, hashedPassword, roleId, storeId)
 
         const userId = result.insertId;
 
-        // Assign Role in user_roles table
+        // ✅ **Assign Role**
         await connection.query(
             "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
             [userId, roleId]
@@ -24,20 +35,20 @@ exports.createUser = async (name, phone, email, hashedPassword, roleId, storeId)
         return userId;
     } catch (error) {
         await connection.rollback();
+        console.error("❌ createUser Error:", error);
         throw error;
-    } finally {
-        connection.release();
     }
 };
 
+
 // Check if Store Exists (For Admin, Manager, Employee, Customer)
-exports.checkStoreExists = async (storeId) => {
+const checkStoreExists = async (storeId) => {
     const [store] = await pool.query("SELECT id FROM stores WHERE id = ?", [storeId]);
     return store.length > 0;
 };
 
 // Validate User Role Creation Based on Permissions
-exports.validateUserCreation = async (requestingUserId, newRoleId) => {
+const validateUserCreation = async (requestingUserId, newRoleId) => {
     if (!requestingUserId) return newRoleId === 1; // Only Owner can self-register
 
     const [permissions] = await pool.query(
@@ -49,7 +60,7 @@ exports.validateUserCreation = async (requestingUserId, newRoleId) => {
 };
 
 // Find User by Email and Store (With Role)
-exports.findUserByEmailAndStore = async (email, storeId) => {
+const findUserByEmailAndStore = async (email, storeId) => {
     const [users] = await pool.query(
         `SELECT u.id, u.name, u.email, u.password, r.name AS role, u.store_id
         FROM users u
@@ -62,7 +73,7 @@ exports.findUserByEmailAndStore = async (email, storeId) => {
 };
 
 // Find User by ID (With Role)
-exports.findUserById = async (userId) => {
+const findUserById = async (userId) => {
     const [users] = await pool.query(
         `SELECT u.id, u.uuid, u.name, u.email, r.name AS role, u.store_id
         FROM users u
@@ -73,3 +84,5 @@ exports.findUserById = async (userId) => {
     );
     return users[0];
 };
+
+module.exports ={createUser, checkStoreExists, validateUserCreation, findUserByEmailAndStore, findUserById};

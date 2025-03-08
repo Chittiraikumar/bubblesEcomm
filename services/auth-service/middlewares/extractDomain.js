@@ -1,34 +1,28 @@
 const axios = require("axios");
 
 const extractDomain = async (req, res, next) => {
-  try {
-    const domain = req.headers.host; // Extract domain from headers
+    try {
+        const domain = req.headers.host;
+        if (!domain) {
+            return res.status(400).json({ error: "Missing domain in request" });
+        }
 
-    if (!domain) {
-      console.error("No domain found in headers");
-      return res.status(403).json({ error: "Access denied - No domain provided" });
+        const storeServiceUrl = `${process.env.STORE_SERVICE_URL}/api/store/get-by-domain?domain=${domain}`;
+
+        const response = await axios.get(storeServiceUrl);
+        if (!response.data || !response.data.id) {
+            return res.status(404).json({ error: "Store not found for this domain" });
+        }
+
+        req.storeId = response.data.id;
+        next();
+    } catch (error) {
+        console.error("Error extracting store domain:", error.message);
+        if (error.code === "ECONNREFUSED") {
+            return res.status(500).json({ error: "Store service unavailable. Please try again later." });
+        }
+        return res.status(400).json({ error: "Invalid store request" });
     }
-
-   
-
-    // ✅ Dynamic Store Service URL from Environment Variables
-    const storeServiceUrl = `${process.env.STORE_SERVICE_URL}/api/store/get-by-domain?domain=${domain}`;
-
-    const response = await axios.get(storeServiceUrl);
-
-   
-
-    if (!response.data || !response.data.id) {
-      console.error("Store not found for domain:", domain);
-      return res.status(403).json({ error: "Access denied - Store not found" });
-    }
-
-    req.storeId = response.data.id; // Attach store ID to request
-    next();
-  } catch (error) {
-    console.error("Error extracting store domain:", error.response?.data || error.message);
-    return res.status(403).json({ error: "Access denied - Store validation failed" });
-  }
 };
 
 module.exports = extractDomain;

@@ -1,3 +1,30 @@
+-- owner permissions
+INSERT INTO role_permissions (role_id, permission_id)
+VALUES (
+    (SELECT id FROM roles WHERE name = 'owner'),
+    (SELECT id FROM permissions WHERE feature = 'users' AND action = 'create')
+);
+
+-- ✅ Owner Can Create Admin, Manager, Employee, Customer
+INSERT INTO role_permissions (role_id, permission_id) 
+SELECT r.id, p.id FROM roles r, permissions p 
+WHERE r.name = 'owner' AND p.feature = 'users' AND p.action = 'create';
+
+-- ✅ Admin Can Create Manager, Employee, Customer
+INSERT INTO role_permissions (role_id, permission_id) 
+SELECT r.id, p.id FROM roles r, permissions p 
+WHERE r.name = 'admin' AND p.feature = 'users' AND p.action = 'create';
+
+-- ✅ Manager Can Create Employee, Customer
+INSERT INTO role_permissions (role_id, permission_id) 
+SELECT r.id, p.id FROM roles r, permissions p 
+WHERE r.name = 'manager' AND p.feature = 'users' AND p.action = 'create';
+
+-- ✅ Employee Can Create Customer
+INSERT INTO role_permissions (role_id, permission_id) 
+SELECT r.id, p.id FROM roles r, permissions p 
+WHERE r.name = 'employee' AND p.feature = 'users' AND p.action = 'create';
+
 -- Insert Roles
 INSERT INTO roles (name) VALUES ('owner'), ('admin'), ('manager'), ('employee'), ('customer');
 

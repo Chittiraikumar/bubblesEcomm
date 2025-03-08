@@ -4,48 +4,70 @@ const formatResponse = require("../../../shared/middlewares/responseFormatter");
 const userModel = require("../models/userModel");
 const permissionModel = require("../models/permissionModel");
 const pool = require("../../../database/db-config");
+const validator = require("validator");
 
 exports.register = async (req, res, next) => {
-    const connection = await pool.getConnection(); // Start transaction
+    const connection = await pool.getConnection();
     try {
         const { name, phone, email, password, role } = req.body;
-        let storeId = req.storeId; // ✅ Store ID (if applicable)
+        let storeId = req.storeId;
 
-        // ✅ If registering an Owner, storeId should be NULL
+        // ✅ Check if role exists in DB
+        const [roleCheck] = await connection.query("SELECT id FROM roles WHERE name = ?", [role]);
+        if (roleCheck.length === 0) {
+            return res.status(400).json(formatResponse("error", "Invalid role provided"));
+        }
+        const roleId = Number(roleCheck[0].id);
+        console.log("🟢 Role ID Retrieved:", roleId);
+
+        // ✅ Special Handling for Owner
         if (role === "owner") {
-            storeId = null; 
+            const [existingOwners] = await connection.query(`
+                SELECT u.id FROM users u 
+                JOIN user_roles ur ON u.id = ur.user_id
+                JOIN roles r ON ur.role_id = r.id
+                WHERE r.name = 'owner'
+            `);
+
+            if (existingOwners.length > 0) {
+                return res.status(403).json(formatResponse("error", "Only one owner can exist."));
+            }
+            storeId = null; // Owner doesn't need a store
         } else if (!storeId) {
             return res.status(400).json(formatResponse("error", "Store not found for this domain"));
         }
 
-        // ✅ Only check permissions if NOT an owner
-        if (role !== "owner") {
-            const creatorRole = req.user.role; // Who is creating this user?
-            const hasPermission = await permissionModel.checkRolePermission(creatorRole, role);
-
+        // ✅ Enforce Role-Based Creation for Non-Owner Users
+        if (req.user && req.user.role !== "owner") {
+            const creatorRole = req.user.role;
+            const hasPermission = await permissionModel.validateRoleAssignment(creatorRole, role);
             if (!hasPermission) {
-                return res.status(403).json(formatResponse("error", "Permission denied"));
+                return res.status(403).json(formatResponse("error", `You are not allowed to create a ${role}`));
             }
         }
 
-        // Hash password
+        // ✅ Prevent Duplicate Email or Phone
+        const [existingUsers] = await connection.query("SELECT id FROM users WHERE phone = ? OR email = ?", [phone, email]);
+        if (existingUsers.length > 0) {
+            return res.status(400).json(formatResponse("error", "User with this phone or email already exists."));
+        }
+
+        // ✅ Hash Password & Insert into DB
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        // Use transaction to prevent auto-increment issues
         await connection.beginTransaction();
-        const userId = await userModel.createUser(connection, name, phone, email, hashedPassword, role, storeId);
+        const userId = await userModel.createUser(connection, name, phone, email, hashedPassword, roleId, storeId);
         await connection.commit();
 
         return res.status(201).json(formatResponse("success", "User registered successfully", null, { userId }));
     } catch (error) {
-        await connection.rollback(); // Rollback on failure
+        await connection.rollback();
         console.error("❌ Registration error:", error);
         return res.status(500).json(formatResponse("error", "Internal server error"));
     } finally {
         connection.release();
     }
 };
-
 
 
 exports.login = async (req, res, next) => {
@@ -103,5 +125,26 @@ exports.getUser = async (req, res, next) => {
     } catch (error) {
         console.error("❌ Get user error:", error);
         return res.status(500).json(formatResponse("error", "Error retrieving user"));
+    }
+};
+
+
+exports.refreshToken = async (req, res) => {
+    const { refreshToken } = req.body;
+    if (!refreshToken) {
+        return res.status(401).json(formatResponse("error", "Refresh token required"));
+    }
+
+    try {
+        const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+        const accessToken = jwt.sign(
+            { id: decoded.id, role: decoded.role, storeId: decoded.storeId },
+            process.env.JWT_SECRET,
+            { expiresIn: process.env.JWT_EXPIRY }
+        );
+
+        return res.status(200).json(formatResponse("success", "Token refreshed", null, { accessToken }));
+    } catch (error) {
+        return res.status(403).json(formatResponse("error", "Invalid refresh token"));
     }
 };
