@@ -22,14 +22,8 @@ exports.register = async (req, res, next) => {
 
         // ✅ Special Handling for Owner
         if (role === "owner") {
-            const [existingOwners] = await connection.query(`
-                SELECT u.id FROM users u 
-                JOIN user_roles ur ON u.id = ur.user_id
-                JOIN roles r ON ur.role_id = r.id
-                WHERE r.name = 'owner'
-            `);
-
-            if (existingOwners.length > 0) {
+            const canCreateOwner = await permissionModel.validateRoleAssignment(null, "owner");
+            if (!canCreateOwner) {
                 return res.status(403).json(formatResponse("error", "Only one owner can exist."));
             }
             storeId = null; // Owner doesn't need a store

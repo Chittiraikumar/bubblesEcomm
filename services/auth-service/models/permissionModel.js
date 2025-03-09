@@ -72,27 +72,27 @@ const getPermissions = async () => {
 
 const validateRoleAssignment = async (creatorRole, targetRole) => {
     try {
-        console.log(`🔍 Checking if ${creatorRole} can create ${targetRole}...`);
+        console.log(`🔍 Checking if ${creatorRole} can assign ${targetRole}...`);
 
-        // ✅ Query to check if the creator role has permission to create the target role
         const [rows] = await pool.query(
             `SELECT rp.* 
              FROM role_permissions rp
              JOIN roles r ON rp.role_id = r.id
              JOIN permissions p ON rp.permission_id = p.id
-             WHERE r.name = ? AND p.feature = 'users' AND p.action = 'create' 
+             WHERE r.name = ? AND p.feature = 'users' AND p.action = 'edit'
              AND EXISTS (
                 SELECT 1 FROM roles r2 WHERE r2.name = ? AND r2.id = rp.role_id
              )`,
             [creatorRole, targetRole]
         );
 
-        console.log("🔹 Query Result:", rows); // ✅ Debugging log
-        return rows.length > 0;  // ✅ Returns true if permission exists
+        console.log("🔹 Query Result:", rows);
+        return rows.length > 0;
     } catch (error) {
         console.error("❌ Error validating role assignment:", error);
         throw error;
     }
 };
+
 
 module.exports = { checkRolePermission, getUserRoles, canUserPerformAction, createPermission, getPermissions, validateRoleAssignment, }; 

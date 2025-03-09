@@ -2,22 +2,6 @@ const pool = require("../../../database/db-config");
 
 const createUser = async (connection, name, phone, email, hashedPassword, roleId, storeId) => {
     try {
-        console.log("🔍 Debugging createUser Input:", { name, phone, email, hashedPassword, roleId, storeId });
-
-        await connection.beginTransaction();
-
-        // ✅ **Check if user already exists**
-        const [existingUsers] = await connection.query(
-            "SELECT id FROM users WHERE phone = ? OR email = ?",
-            [phone, email]
-        );
-
-        if (existingUsers.length > 0) {
-            console.error("❌ Error: Duplicate phone or email detected.");
-            throw new Error("User with this phone or email already exists.");
-        }
-
-        // ✅ **Insert new user**
         const [result] = await connection.query(
             "INSERT INTO users (uuid, name, phone, email, password, store_id) VALUES (UUID(), ?, ?, ?, ?, ?)",
             [name, phone, email, hashedPassword, storeId || null]
@@ -25,20 +9,18 @@ const createUser = async (connection, name, phone, email, hashedPassword, roleId
 
         const userId = result.insertId;
 
-        // ✅ **Assign Role**
+        // ✅ Assign Role in `user_roles` Table
         await connection.query(
             "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
             [userId, roleId]
         );
 
-        await connection.commit();
         return userId;
     } catch (error) {
-        await connection.rollback();
-        console.error("❌ createUser Error:", error);
         throw error;
     }
 };
+
 
 
 // Check if Store Exists (For Admin, Manager, Employee, Customer)
