@@ -18,9 +18,6 @@ const extractDomain = async (req, res, next) => {
         next();
     } catch (error) {
         console.error("Error extracting store domain:", error.message);
-        if (error.code === "ECONNREFUSED") {
-            return res.status(500).json({ error: "Store service unavailable. Please try again later." });
-        }
         return res.status(400).json({ error: "Invalid store request" });
     }
 };

@@ -1,14 +1,14 @@
 const express = require("express");
 const { createStore, getStoreById, getStoreByDomain, deleteStore } = require("../controllers/storeController");
-const { verifyToken } = require("../../auth-service/middlewares/authMiddleware");
-const pool = require("../../../database/db-config");
+const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
+const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
 
 const router = express.Router();
 
 router.get("/get-by-domain", getStoreByDomain);
 router.get("/:id", getStoreById);
 
-router.post("/create", verifyToken, createStore);
-router.delete("/:id", verifyToken, deleteStore);
+router.post("/create", verifyToken, verifyPermission("stores", "create"), createStore);
+router.delete("/:id", verifyToken, verifyPermission("stores", "delete"), deleteStore);
 
 module.exports = router;

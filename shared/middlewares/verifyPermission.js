@@ -1,5 +1,5 @@
-const pool = require("../../../database/db-config");
-const { canUserPerformAction } = require("../models/permissionModel");
+const pool = require("../../database/db-config");
+const { canUserPerformAction } = require("../../services/auth-service/models/permissionModel");
 
 const verifyPermission = (feature, action) => async (req, res, next) => {
     try {

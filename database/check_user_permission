@@ -1,5 +1,0 @@
-SELECT rp.*
-FROM role_permissions rp
-JOIN roles r ON rp.role_id = r.id
-JOIN permissions p ON rp.permission_id = p.id
-WHERE r.name = 'owner' AND p.feature = 'users' AND p.action = 'create';

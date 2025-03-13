@@ -4,11 +4,22 @@ exports.createStore = async (req, res) => {
     try {
         const { store_name, email, phone, domain_name, location, address } = req.body;
 
-        const [existingStore] = await pool.query("SELECT * FROM stores WHERE domain_name = ?", [domain_name]);
-        if (existingStore.length > 0) {
-            return res.status(400).json({ message: "Store domain already exists" });
+        // ✅ Validate required fields
+        if (!store_name || !email || !phone || !domain_name || !location || !address) {
+            return res.status(400).json({ message: "All fields are required" });
         }
 
+        // ✅ Check if store domain, email, or phone already exists
+        const [existingStore] = await pool.query(
+            "SELECT * FROM stores WHERE domain_name = ? OR email = ? OR phone = ?", 
+            [domain_name, email, phone]
+        );
+
+        if (existingStore.length > 0) {
+            return res.status(400).json({ message: "Store domain, email, or phone already exists" });
+        }
+
+        // ✅ Insert new store
         const [result] = await pool.query(
             "INSERT INTO stores (uuid, store_name, email, phone, domain_name, location, address) VALUES (UUID(), ?, ?, ?, ?, ?, ?)",
             [store_name, email, phone, domain_name, location, address]
@@ -16,10 +27,11 @@ exports.createStore = async (req, res) => {
 
         res.status(201).json({ message: "Store created successfully", storeId: result.insertId });
     } catch (error) {
-        console.error("Error creating store:", error);
-        res.status(500).json({ message: "Error creating store" });
+        console.error("❌ Error creating store:", error);
+        res.status(500).json({ message: "Internal server error" });
     }
 };
+
 
 exports.getStoreById = async (req, res) => {
     try {
@@ -43,26 +55,30 @@ exports.getStoreByDomain = async (req, res) => {
     try {
         const { domain } = req.query;
         
+        
+        if (!domain) {
+            return res.status(400).json({ message: "Domain is required" });
+        }
 
-        const [stores] = await pool.query("SELECT * FROM stores WHERE LOWER(domain_name) = LOWER(?) AND is_deleted = FALSE", [domain]);
-      
+        console.log(`🔍 Searching for store with domain: ${domain}`);
 
-        const store = stores[0];
+        const [stores] = await pool.query(
+            "SELECT * FROM stores WHERE LOWER(domain_name) = LOWER(?) AND is_deleted = FALSE", 
+            [domain]
+        );
 
-        if (!store) {
-           
+        if (stores.length === 0) {
+            console.warn(`❌ No store found for domain: ${domain}`);
             return res.status(404).json({ message: "Store not found for this domain" });
         }
 
-       
-        res.json(store);
+        console.log(`✅ Store found: ${stores[0].store_name}`);
+        res.json(stores[0]);
     } catch (error) {
-        console.error("Error fetching store by domain:", error);
-        res.status(500).json({ message: "Error fetching store" });
+        console.error("❌ Error fetching store by domain:", error);
+        res.status(500).json({ message: "Internal server error" });
     }
 };
-
-
 
 exports.deleteStore = async (req, res) => {
     try {

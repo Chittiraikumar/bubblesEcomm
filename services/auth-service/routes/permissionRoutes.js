@@ -3,8 +3,8 @@ const router = express.Router();
 
 // ✅ Corrected imports
 const { assignPermission, createPermission, getAllPermissions } = require("../controllers/permissionController");
-const { verifyToken } = require("../middlewares/authMiddleware");
-const { verifyPermission } = require("../middlewares/verifyPermission");
+const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
+const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
 
 // ✅ Ensure createUser is actually required in this file
 let createUser;

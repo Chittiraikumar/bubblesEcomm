@@ -1,108 +1,89 @@
+const express = require("express");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
-const formatResponse = require("../../../shared/middlewares/responseFormatter");
-const userModel = require("../models/userModel");
-const permissionModel = require("../models/permissionModel");
-const pool = require("../../../database/db-config");
-const validator = require("validator");
+const fs = require("fs");
+const redis = require("../config/redisClient");
+const pool = require("../config/db-config");
+const formatResponse = require("../utils/responseFormatter");
+const { verifyPermission } = require("../middlewares/verifyPermission");
 
-exports.register = async (req, res, next) => {
-    const connection = await pool.getConnection();
-    try {
-        const { name, phone, email, password, role } = req.body;
-        let storeId = req.storeId;
+const privateKey = fs.readFileSync("./keys/private.pem", "utf8");
 
-        // ✅ Check if role exists in DB
-        const [roleCheck] = await connection.query("SELECT id FROM roles WHERE name = ?", [role]);
-        if (roleCheck.length === 0) {
-            return res.status(400).json(formatResponse("error", "Invalid role provided"));
+const authController = {
+    register: async (req, res) => {
+        const { name, email, password, role, store_id } = req.body;
+        if (!name || !email || !password || !role) {
+            return res.status(400).json(formatResponse("error", "All fields are required"));
         }
-        const roleId = Number(roleCheck[0].id);
-        console.log("🟢 Role ID Retrieved:", roleId);
 
-        // ✅ Special Handling for Owner
-        if (role === "owner") {
-            const canCreateOwner = await permissionModel.validateRoleAssignment(null, "owner");
-            if (!canCreateOwner) {
-                return res.status(403).json(formatResponse("error", "Only one owner can exist."));
+        try {
+            const connection = await pool.getConnection();
+            await connection.beginTransaction();
+
+            const [roleCheck] = await connection.query("SELECT id FROM roles WHERE name = ?", [role]);
+            if (roleCheck.length === 0) {
+                connection.release();
+                return res.status(400).json(formatResponse("error", "Invalid role"));
             }
-            storeId = null; // Owner doesn't need a store
-        } else if (!storeId) {
-            return res.status(400).json(formatResponse("error", "Store not found for this domain"));
-        }
+            const roleId = roleCheck[0].id;
 
-        // ✅ Enforce Role-Based Creation for Non-Owner Users
-        if (req.user && req.user.role !== "owner") {
-            const creatorRole = req.user.role;
-            const hasPermission = await permissionModel.validateRoleAssignment(creatorRole, role);
-            if (!hasPermission) {
-                return res.status(403).json(formatResponse("error", `You are not allowed to create a ${role}`));
+            let assignedStoreId = store_id;
+            if (role === "owner") {
+                const [store] = await connection.query(
+                    "INSERT INTO stores (uuid, domain_name) VALUES (UUID(), ?)",
+                    [`owner-${Date.now()}.mystore.com`]
+                );
+                assignedStoreId = store.insertId;
             }
+
+            const hashedPassword = await bcrypt.hash(password, 10);
+            const [result] = await connection.query(
+                "INSERT INTO users (uuid, name, email, password, role_id, store_id) VALUES (UUID(), ?, ?, ?, ?, ?)",
+                [name, email, hashedPassword, roleId, assignedStoreId]
+            );
+            const userId = result.insertId;
+
+            await connection.commit();
+            connection.release();
+
+            res.status(201).json(formatResponse("success", "User registered successfully", { userId, storeId: assignedStoreId }));
+        } catch (error) {
+            console.error("❌ Registration Error:", error);
+            return res.status(500).json(formatResponse("error", "Internal server error"));
         }
+    },
 
-        // ✅ Prevent Duplicate Email or Phone
-        const [existingUsers] = await connection.query("SELECT id FROM users WHERE phone = ? OR email = ?", [phone, email]);
-        if (existingUsers.length > 0) {
-            return res.status(400).json(formatResponse("error", "User with this phone or email already exists."));
-        }
-
-        // ✅ Hash Password & Insert into DB
-        const hashedPassword = await bcrypt.hash(password, 10);
-
-        await connection.beginTransaction();
-        const userId = await userModel.createUser(connection, name, phone, email, hashedPassword, roleId, storeId);
-        await connection.commit();
-
-        return res.status(201).json(formatResponse("success", "User registered successfully", null, { userId }));
-    } catch (error) {
-        await connection.rollback();
-        console.error("❌ Registration error:", error);
-        return res.status(500).json(formatResponse("error", "Internal server error"));
-    } finally {
-        connection.release();
-    }
-};
-
-
-exports.login = async (req, res, next) => {
-    try {
+    login: async (req, res) => {
         const { email, password } = req.body;
         const storeId = req.storeId;
 
-        const user = await userModel.findUserByEmailAndStore(email, storeId);
-        if (!user || !(await bcrypt.compare(password, user.password))) {
-            return res.status(401).json(formatResponse("error", "Invalid credentials"));
+        try {
+            const [users] = await pool.query(
+                "SELECT * FROM users WHERE email = ? AND store_id = ?",
+                [email, storeId]
+            );
+            const user = users[0];
+
+            if (!user || !(await bcrypt.compare(password, user.password))) {
+                return res.status(401).json(formatResponse("error", "Invalid credentials or incorrect store domain"));
+            }
+
+            const accessToken = jwt.sign({ id: user.id, role: user.role, storeId }, privateKey, {
+                algorithm: "RS256",
+                expiresIn: "15m",
+            });
+
+            const refreshToken = jwt.sign({ id: user.id }, privateKey, {
+                algorithm: "RS256",
+                expiresIn: "7d",
+            });
+
+            await redis.set(`refreshToken:${user.id}`, refreshToken, "EX", 604800);
+
+            res.status(200).json(formatResponse("success", "Login successful", { accessToken, refreshToken }));
+        } catch (error) {
+            return res.status(500).json(formatResponse("error", "Login failed"));
         }
-
-        // Generate Access & Refresh Tokens
-        const accessToken = jwt.sign(
-            { id: user.id, role: user.role, storeId: user.store_id },
-            process.env.JWT_SECRET,
-            { expiresIn: process.env.JWT_EXPIRY}
-        );
-
-        const refreshToken = jwt.sign(
-            { id: user.id },
-            process.env.JWT_REFRESH_SECRET,
-            { expiresIn: process.env.JWT_REFRESH_EXPIRY}
-        );
-
-        return res.status(200).json(
-            formatResponse("success", "Login successful", null, {
-                accessToken,
-                refreshToken,
-                user: {
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    role: user.role,
-                    storeId: user.store_id
-                }
-            })
-        );
-    } catch (error) {
-        console.error("❌ Login error:", error);
-        return res.status(500).json(formatResponse("error", "Internal server error"));
     }
 };
 
@@ -142,3 +123,7 @@ exports.refreshToken = async (req, res) => {
         return res.status(403).json(formatResponse("error", "Invalid refresh token"));
     }
 };
+
+module.exports = authController;
+
+
