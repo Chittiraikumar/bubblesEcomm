@@ -2,10 +2,10 @@ const express = require("express");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const fs = require("fs");
-const redis = require("../config/redisClient");
-const pool = require("../config/db-config");
-const formatResponse = require("../utils/responseFormatter");
-const { verifyPermission } = require("../middlewares/verifyPermission");
+const redis = require("../../../shared/config/redisClient");
+const pool = require("../../../database/db-config");
+const formatResponse = require("../../../shared/middlewares/responseFormatter");
+const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
 
 const privateKey = fs.readFileSync("./keys/private.pem", "utf8");
 
