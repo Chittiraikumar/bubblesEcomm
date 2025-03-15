@@ -1,18 +1,17 @@
+const formatResponse = require("../middlewares/responseFormatter");
+
 function errorHandler(err, req, res, next) {
-    console.error(err.stack); // Log the error stack trace for debugging
+    console.error("❌ Error Stack:", err.stack); // Log the error for debugging
 
-    const statusCode = err.statusCode || 500; // Default to 500 if not set
-    const message = err.message || "Internal Server Error"; // Default message
+    const statusCode = err.statusCode || 500;
+    const message = err.message || "Internal Server Error";
 
-    // Standardized error response
-    return res.status(statusCode).json({
-        status: "error",
-        message,
+    return res.status(statusCode).json(formatResponse("error", message, {
         error: {
             message: err.message,
-            ...(process.env.NODE_ENV === "development" ? { stack: err.stack } : {}) // Show stack in development mode only
+            ...(process.env.NODE_ENV === "development" ? { stack: err.stack } : {})
         }
-    });
+    }));
 }
 
 module.exports = errorHandler;

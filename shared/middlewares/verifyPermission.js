@@ -1,5 +1,6 @@
 const pool = require("../../database/db-config");
 const { canUserPerformAction } = require("../../services/auth-service/models/permissionModel");
+const formatResponse = require("../middlewares/responseFormatter");
 
 const verifyPermission = (feature, action) => async (req, res, next) => {
     try {
@@ -7,7 +8,7 @@ const verifyPermission = (feature, action) => async (req, res, next) => {
         console.log(`🔍 Checking permission for ${req.user.role} on ${feature}:${action}`);
 
         if (!req.user || !req.user.role) {
-            return res.status(400).json({ status: "error", message: "Role is missing in JWT token" });
+            return res.status(400).json(formatResponse("error", "Role is missing in JWT token"));
         }
 
         // ✅ Allow full access for Owners
@@ -33,13 +34,11 @@ const verifyPermission = (feature, action) => async (req, res, next) => {
         }
 
         console.log("❌ Permission denied");
-        return res.status(403).json({ status: "error", message: "Permission denied" });
+        return res.status(403).json(formatResponse("error", "Permission denied"));
     } catch (error) {
         console.error("❌ Error verifying permissions:", error);
-        res.status(500).json({ status: "error", message: "Internal Server Error" });
+        res.status(500).json(formatResponse("error", "Internal Server Error"));
     }
 };
-
-
 
 module.exports = { verifyPermission };
