@@ -38,16 +38,21 @@ CREATE TABLE permissions (
     action ENUM('view', 'edit', 'delete', 'create') NOT NULL
 );
 
--- 5️⃣ Role-Based Permission Table (Assign permissions to roles)
-CREATE TABLE role_permissions (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    role_id INT NOT NULL,
-    permission_id INT NOT NULL,
+CREATE TABLE owner_stores (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    owner_id INT NOT NULL,  -- References `users.id`
+    store_id INT NOT NULL,  -- References `pm2_bubbles_ecomm_store_db.stores.id`
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
-    FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE refresh_tokens (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    refresh_token TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 
 
 CREATE DATABASE pm2_bubbles_ecomm_store_db;

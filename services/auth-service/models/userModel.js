@@ -1,6 +1,6 @@
 const pool = require("../../../database/db-config");
 
-// Create a new user and assign a role to them
+// Create a new user and assign a role
 const createUser = async (connection, name, phone, email, hashedPassword, roleId, storeId) => {
     try {
         const [result] = await connection.query(
@@ -18,18 +18,22 @@ const createUser = async (connection, name, phone, email, hashedPassword, roleId
 
         return userId;
     } catch (error) {
+        console.error("❌ Error creating user:", error);
         throw error;
     }
 };
 
-// Check if Store Exists (For Admin, Manager, Employee, Customer)
+// Check if Store Exists
 const checkStoreExists = async (storeId) => {
+    await pool.query(`USE ${process.env.STORE_DB_NAME}`);
     const [store] = await pool.query("SELECT id FROM stores WHERE id = ?", [storeId]);
     return store.length > 0;
 };
 
-// Validate User Role Creation Based on Permissions
+// Validate Role Creation
 const validateUserCreation = async (requestingUserId, newRoleId) => {
+    await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
+
     if (!requestingUserId) return newRoleId === 1; // Only Owner can self-register
 
     const [permissions] = await pool.query(
@@ -40,21 +44,16 @@ const validateUserCreation = async (requestingUserId, newRoleId) => {
     return permissions.length > 0;
 };
 
-// Find User by Email and Store (With Role)
-const findUserByEmailAndStore = async (email, storeId) => {
-    const [users] = await pool.query(
-        `SELECT u.id, u.name, u.email, u.password, r.name AS role, u.store_id
-        FROM users u
-        LEFT JOIN user_roles ur ON u.id = ur.user_id
-        LEFT JOIN roles r ON ur.role_id = r.id
-        WHERE u.email = ? AND u.store_id = ? AND u.is_deleted = FALSE`,
-        [email, storeId]
-    );
+// Find User by Email
+const findUserByEmail = async (email) => {
+    await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
+    const [users] = await pool.query("SELECT * FROM users WHERE email = ?", [email]);
     return users[0];
 };
 
-// Find User by ID (With Role)
+// Find User by ID
 const findUserById = async (userId) => {
+    await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
     const [users] = await pool.query(
         `SELECT u.id, u.uuid, u.name, u.email, r.name AS role, u.store_id
         FROM users u
@@ -66,4 +65,19 @@ const findUserById = async (userId) => {
     return users[0];
 };
 
-module.exports = { createUser, checkStoreExists, validateUserCreation, findUserByEmailAndStore, findUserById };
+// Check if the user is an Owner
+const isOwner = async (email) => {
+    const [users] = await pool.query(
+        `SELECT u.id, r.name AS role 
+         FROM users u
+         LEFT JOIN user_roles ur ON u.id = ur.user_id
+         LEFT JOIN roles r ON ur.role_id = r.id
+         WHERE u.email = ?`,
+        [email]
+    );
+
+    return users[0] && users[0].role.toLowerCase() === 'owner';
+};
+
+
+module.exports = { createUser, checkStoreExists, validateUserCreation, findUserByEmail, findUserById, isOwner };

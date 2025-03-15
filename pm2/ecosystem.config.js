@@ -3,7 +3,7 @@ module.exports = {
     {
       name: "auth-service",
       script: "./services/auth-service/server.js",
-      instances: "1", // max
+      instances: "1",
       exec_mode: "cluster",
       watch: true,
       env: {
@@ -13,10 +13,13 @@ module.exports = {
         DB_USER: "root",
         DB_PASSWORD: "",
         DB_NAME: "pm2_bubbles_ecomm_auth_db",
-        JWT_SECRET: "881548af1a58445e20670e7e3dcf6382cfc0fb638cc66e6564934dd5784410f0",
-        JWT_REFRESH_SECRET: "dd9f4443e62e2f366fe64b5a54e0e53f2899a7ad3895531e3375cccfc93b51e8",
+        STORE_DB_NAME: "pm2_bubbles_ecomm_store_db",
+        JWT_ALGORITHM: "RS256",
+        PRIVATE_KEY_PATH: "./shared/keys/private.pem",
+        PUBLIC_KEY_PATH: "./shared/keys/public.pem",
         STORE_SERVICE_URL: "http://localhost:5002",
         ALLOW_OWNER_CREATION: true,
+        MAX_STORES_PER_OWNER: 10,
       },
     },
     {
@@ -32,7 +35,11 @@ module.exports = {
         DB_USER: "root",
         DB_PASSWORD: "",
         DB_NAME: "pm2_bubbles_ecomm_store_db",
-      },
+        AUTH_DB_NAME: "pm2_bubbles_ecomm_auth_db",
+        JWT_ALGORITHM: "RS256",
+        PRIVATE_KEY_PATH: "./shared/keys/private.pem",
+        PUBLIC_KEY_PATH: "./shared/keys/public.pem",
+            },
     },
     {
       name: "gateway-service",
