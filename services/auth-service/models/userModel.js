@@ -1,5 +1,6 @@
 const pool = require("../../../database/db-config");
 
+// Create a new user and assign a role to them
 const createUser = async (connection, name, phone, email, hashedPassword, roleId, storeId) => {
     try {
         const [result] = await connection.query(
@@ -20,8 +21,6 @@ const createUser = async (connection, name, phone, email, hashedPassword, roleId
         throw error;
     }
 };
-
-
 
 // Check if Store Exists (For Admin, Manager, Employee, Customer)
 const checkStoreExists = async (storeId) => {
@@ -67,4 +66,4 @@ const findUserById = async (userId) => {
     return users[0];
 };
 
-module.exports ={createUser, checkStoreExists, validateUserCreation, findUserByEmailAndStore, findUserById};
+module.exports = { createUser, checkStoreExists, validateUserCreation, findUserByEmailAndStore, findUserById };

@@ -7,11 +7,14 @@ const pool = require("../../../database/db-config");
 const formatResponse = require("../../../shared/middlewares/responseFormatter");
 const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
 
+const userModel = require("../models/userModel"); // Importing the model
+
 const privateKey = fs.readFileSync("./keys/private.pem", "utf8");
 
 const authController = {
     register: async (req, res) => {
-        const { name, email, password, role, store_id } = req.body;
+        const { name, phone, email, password, role } = req.body;
+
         if (!name || !email || !password || !role) {
             return res.status(400).json(formatResponse("error", "All fields are required"));
         }
@@ -20,38 +23,61 @@ const authController = {
             const connection = await pool.getConnection();
             await connection.beginTransaction();
 
-            const [roleCheck] = await connection.query("SELECT id FROM roles WHERE name = ?", [role]);
-            if (roleCheck.length === 0) {
-                connection.release();
-                return res.status(400).json(formatResponse("error", "Invalid role"));
-            }
-            const roleId = roleCheck[0].id;
-
-            let assignedStoreId = store_id;
-            if (role === "owner") {
-                const [store] = await connection.query(
-                    "INSERT INTO stores (uuid, domain_name) VALUES (UUID(), ?)",
-                    [`owner-${Date.now()}.mystore.com`]
-                );
-                assignedStoreId = store.insertId;
-            }
-
+            // 🔒 Hash the password before inserting
             const hashedPassword = await bcrypt.hash(password, 10);
-            const [result] = await connection.query(
-                "INSERT INTO users (uuid, name, email, password, role_id, store_id) VALUES (UUID(), ?, ?, ?, ?, ?)",
-                [name, email, hashedPassword, roleId, assignedStoreId]
+
+            // ✅ Owner Registration (Bypass Store Check)
+            if (role === 'owner') {
+                const ownerId = await userModel.createUser(
+                    connection, name, phone, email, hashedPassword, 1, null
+                ); // Owner role ID = 1
+                await connection.commit();
+                connection.release();
+                return res.status(201).json(formatResponse("success", "Owner registered successfully", { ownerId }));
+            }
+
+            // 🔹 Non-Owner Roles - Validate Store from Host
+            const storeId = req.storeId;
+            if (!storeId) {
+                connection.release();
+                return res.status(400).json(formatResponse("error", "Invalid store request"));
+            }
+
+            const storeExists = await userModel.checkStoreExists(storeId);
+            if (!storeExists) {
+                connection.release();
+                return res.status(400).json(formatResponse("error", "Store does not exist"));
+            }
+
+            // Role Creation Permission Check
+            const isValidRole = await userModel.validateUserCreation(req.user?.id, role);
+            if (!isValidRole) {
+                connection.release();
+                return res.status(403).json(formatResponse("error", "You don't have permission to create this role"));
+            }
+
+            // Check if the email is already registered
+            const existingUser = await userModel.findUserByEmailAndStore(email, storeId);
+            if (existingUser) {
+                connection.release();
+                return res.status(400).json(formatResponse("error", "User with this email already exists"));
+            }
+
+            // 🔹 Create User for Non-Owner Roles
+            const userId = await userModel.createUser(
+                connection, name, phone, email, hashedPassword, role, storeId
             );
-            const userId = result.insertId;
 
             await connection.commit();
             connection.release();
 
-            res.status(201).json(formatResponse("success", "User registered successfully", { userId, storeId: assignedStoreId }));
+            return res.status(201).json(formatResponse("success", "User registered successfully", { userId }));
         } catch (error) {
             console.error("❌ Registration Error:", error);
             return res.status(500).json(formatResponse("error", "Internal server error"));
         }
     },
+    
 
     login: async (req, res) => {
         const { email, password } = req.body;
@@ -84,46 +110,44 @@ const authController = {
         } catch (error) {
             return res.status(500).json(formatResponse("error", "Login failed"));
         }
-    }
-};
+    },
 
-exports.getUser = async (req, res, next) => {
-    try {
-        const userId = req.user.id;
+    getUser: async (req, res) => {
+        try {
+            const userId = req.user.id;
 
-        const user = await userModel.findUserById(userId);
-        if (!user) {
-            return res.status(404).json(formatResponse("error", "User not found"));
+            // Fetch user data directly using the userModel function
+            const user = await userModel.findUserById(userId);
+            if (!user) {
+                return res.status(404).json(formatResponse("error", "User not found"));
+            }
+
+            return res.status(200).json(formatResponse("success", "User retrieved successfully", null, user));
+        } catch (error) {
+            console.error("❌ Get user error:", error);
+            return res.status(500).json(formatResponse("error", "Error retrieving user"));
+        }
+    },
+
+    refreshToken: async (req, res) => {
+        const { refreshToken } = req.body;
+        if (!refreshToken) {
+            return res.status(401).json(formatResponse("error", "Refresh token required"));
         }
 
-        return res.status(200).json(formatResponse("success", "User retrieved successfully", null, user));
-    } catch (error) {
-        console.error("❌ Get user error:", error);
-        return res.status(500).json(formatResponse("error", "Error retrieving user"));
-    }
-};
+        try {
+            const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+            const accessToken = jwt.sign(
+                { id: decoded.id, role: decoded.role, storeId: decoded.storeId },
+                process.env.JWT_SECRET,
+                { expiresIn: process.env.JWT_EXPIRY }
+            );
 
-
-exports.refreshToken = async (req, res) => {
-    const { refreshToken } = req.body;
-    if (!refreshToken) {
-        return res.status(401).json(formatResponse("error", "Refresh token required"));
-    }
-
-    try {
-        const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
-        const accessToken = jwt.sign(
-            { id: decoded.id, role: decoded.role, storeId: decoded.storeId },
-            process.env.JWT_SECRET,
-            { expiresIn: process.env.JWT_EXPIRY }
-        );
-
-        return res.status(200).json(formatResponse("success", "Token refreshed", null, { accessToken }));
-    } catch (error) {
-        return res.status(403).json(formatResponse("error", "Invalid refresh token"));
+            return res.status(200).json(formatResponse("success", "Token refreshed", null, { accessToken }));
+        } catch (error) {
+            return res.status(403).json(formatResponse("error", "Invalid refresh token"));
+        }
     }
 };
 
 module.exports = authController;
-
-
