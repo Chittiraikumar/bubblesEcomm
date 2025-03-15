@@ -1,20 +1,27 @@
 const pool = require("../../../database/db-config");
 
 // Create a new user and assign a role
-exports.createUser = async (connection, name, phone, email, hashedPassword, role, storeId) => {
+const createUser = async (connection, name, phone, email, hashedPassword, roleId, storeId) => {
     try {
         // ✅ Start Transaction
         await connection.beginTransaction();
 
-        // ✅ Duplicate Check
+        // ✅ Enhanced Duplicate Check for Both Email & Phone
         const [existingUser] = await connection.query(
-            "SELECT id FROM users WHERE email = ?",
-            [email]
+            "SELECT email, phone FROM users WHERE email = ? OR phone = ?",
+            [email, phone]
         );
 
         if (existingUser.length) {
             await connection.rollback();  // Rollback on duplicate entry
-            return null; // Signal duplicate entry
+
+            // Dynamic duplicate error message
+            const duplicateFields = [];
+            if (existingUser[0].email === email) duplicateFields.push("email");
+            if (existingUser[0].phone === phone) duplicateFields.push("phone");
+
+            const errorMessage = `User with this ${duplicateFields.join(" and ")} already exists.`;
+            return { success: false, message: errorMessage };
         }
 
         // ✅ Insert New User
@@ -31,13 +38,16 @@ exports.createUser = async (connection, name, phone, email, hashedPassword, role
             [userId, roleId]
         );
 
-        return result.insertId; // Return the created user ID
+        // ✅ Auto-Increment Reset Logic for MySQL (Optional but safer)
+        const [maxIdResult] = await connection.query(`SELECT MAX(id) AS maxId FROM users`);
+        const maxId = maxIdResult[0]?.maxId || 0;
+        await connection.query(`ALTER TABLE users AUTO_INCREMENT = ?`, [maxId + 1]);
+
+        await connection.commit();
+        return { success: true, userId };
     } catch (error) {
         await connection.rollback();
 
-        // ✅ Auto-Increment Reset (Optional, for MySQL 8.0+)
-        await connection.query(`ALTER TABLE users AUTO_INCREMENT = (SELECT MAX(id) + 1 FROM users)`);
-        
         console.error("❌ Error creating user:", error);
         throw error;
     } finally {
@@ -56,7 +66,6 @@ const checkStoreExists = async (storeId) => {
         connection.release();
     }
 };
-
 
 // Validate Role Creation
 const validateUserCreation = async (requestingUserId, newRoleId) => {
@@ -106,6 +115,5 @@ const isOwner = async (email) => {
 
     return users[0] && users[0].role.toLowerCase() === 'owner';
 };
-
 
 module.exports = { createUser, checkStoreExists, validateUserCreation, findUserByEmail, findUserById, isOwner };

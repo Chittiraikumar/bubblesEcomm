@@ -80,33 +80,35 @@ exports.getStoreById = async (req, res) => {
 
 
 exports.getStoreByDomain = async (req, res) => {
+    const connection = await pool.getConnection();
+
     try {
-        const { domain } = req.query;
-        
-        
+        await connection.query(`USE ${process.env.DB_NAME}`);
+
+        const domain = req.query.domain;  // ✅ Correct way to access domain
         if (!domain) {
-            return res.status(400).json({ message: "Domain is required" });
+            return res.status(400).json({ error: "Domain is required" });
         }
 
-        console.log(`🔍 Searching for store with domain: ${domain}`);
-
-        const [stores] = await pool.query(
-            "SELECT * FROM stores WHERE LOWER(domain_name) = LOWER(?) AND is_deleted = FALSE", 
-            [domain]
+        const [store] = await connection.query(
+            "SELECT * FROM stores WHERE LOWER(domain_name) = LOWER(?) AND is_deleted = FALSE",
+            [domain]  // ✅ Use parameterized query here
         );
 
-        if (stores.length === 0) {
-            console.warn(`❌ No store found for domain: ${domain}`);
-            return res.status(404).json({ message: "Store not found for this domain" });
+        if (!store.length) {
+            return res.status(404).json({ error: `Store not found for domain: ${domain}` });
         }
 
-        console.log(`✅ Store found: ${stores[0].store_name}`);
-        res.json(stores[0]);
+        res.status(200).json({ success: true, store: store[0] });
     } catch (error) {
-        console.error("❌ Error fetching store by domain:", error);
-        res.status(500).json({ message: "Internal server error" });
+        console.error(`❌ Error fetching store by domain: ${error.message}`);
+        res.status(500).json({ error: "Internal server error" });
+    } finally {
+        connection.release();
     }
 };
+
+
 
 exports.deleteStore = async (req, res) => {
     try {
