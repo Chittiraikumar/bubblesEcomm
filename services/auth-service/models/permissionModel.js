@@ -35,7 +35,8 @@ const getUserRoles = async (userId) => {
 
 const canUserPerformAction = async (userId, feature, action) => {
     try {
-        const userRoles = await this.getUserRoles(userId);
+        const userRoles = await getUserRoles(userId);  
+
         if (userRoles.includes("owner")) return true; // Owners can do everything
 
         return await this.checkRolePermission(userId, feature, action);

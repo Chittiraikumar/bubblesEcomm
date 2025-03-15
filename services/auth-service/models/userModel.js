@@ -1,8 +1,23 @@
 const pool = require("../../../database/db-config");
 
 // Create a new user and assign a role
-const createUser = async (connection, name, phone, email, hashedPassword, roleId, storeId) => {
+exports.createUser = async (connection, name, phone, email, hashedPassword, role, storeId) => {
     try {
+        // ✅ Start Transaction
+        await connection.beginTransaction();
+
+        // ✅ Duplicate Check
+        const [existingUser] = await connection.query(
+            "SELECT id FROM users WHERE email = ?",
+            [email]
+        );
+
+        if (existingUser.length) {
+            await connection.rollback();  // Rollback on duplicate entry
+            return null; // Signal duplicate entry
+        }
+
+        // ✅ Insert New User
         const [result] = await connection.query(
             "INSERT INTO users (uuid, name, phone, email, password, store_id) VALUES (UUID(), ?, ?, ?, ?, ?)",
             [name, phone, email, hashedPassword, storeId || null]
@@ -16,19 +31,32 @@ const createUser = async (connection, name, phone, email, hashedPassword, roleId
             [userId, roleId]
         );
 
-        return userId;
+        return result.insertId; // Return the created user ID
     } catch (error) {
+        await connection.rollback();
+
+        // ✅ Auto-Increment Reset (Optional, for MySQL 8.0+)
+        await connection.query(`ALTER TABLE users AUTO_INCREMENT = (SELECT MAX(id) + 1 FROM users)`);
+        
         console.error("❌ Error creating user:", error);
         throw error;
+    } finally {
+        connection.release();
     }
 };
 
 // Check if Store Exists
 const checkStoreExists = async (storeId) => {
-    await pool.query(`USE ${process.env.STORE_DB_NAME}`);
-    const [store] = await pool.query("SELECT id FROM stores WHERE id = ?", [storeId]);
-    return store.length > 0;
+    const connection = await pool.getConnection();
+    try {
+        await connection.query(`USE ${process.env.STORE_DB_NAME}`);
+        const [store] = await connection.query("SELECT id FROM stores WHERE id = ?", [storeId]);
+        return store.length > 0;
+    } finally {
+        connection.release();
+    }
 };
+
 
 // Validate Role Creation
 const validateUserCreation = async (requestingUserId, newRoleId) => {

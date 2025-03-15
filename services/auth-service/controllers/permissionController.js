@@ -7,11 +7,17 @@ const assignPermission = async (req, res) => {
     try {
         const { creatorRole, targetRole, feature, action } = req.body;
 
+        // ✅ Role Existence Check
+        const creatorExists = await permissionModel.getUserRoles(creatorRole);
+        const targetExists = await permissionModel.getUserRoles(targetRole);
+
+        if (!creatorExists.length || !targetExists.length) {
+            return res.status(404).json({ status: "error", message: "Invalid role(s) provided" });
+        }
+
         console.log(`🔍 Assigning ${feature}:${action} from ${creatorRole} to ${targetRole}`);
 
         const hasPermission = await permissionModel.validateRoleAssignment(creatorRole, targetRole);
-
-        console.log("🔹 Permission Check:", hasPermission); // ✅ Debugging log
 
         if (!hasPermission) {
             return res.status(403).json({ status: "error", message: "Permission denied! You cannot assign this role." });
@@ -27,6 +33,7 @@ const assignPermission = async (req, res) => {
         return res.status(500).json({ status: "error", message: "Error assigning permission" });
     }
 };
+
 
 
 

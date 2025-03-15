@@ -185,7 +185,8 @@ const authController = {
                 return res.status(403).json(formatResponse("error", "Invalid refresh token"));
             }
     
-            const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+            const decoded = jwt.verify(refreshToken, publicKey);
+
             const accessToken = jwt.sign(
                 { id: decoded.id, role: decoded.role, storeId: decoded.storeId },
                 process.env.JWT_SECRET,

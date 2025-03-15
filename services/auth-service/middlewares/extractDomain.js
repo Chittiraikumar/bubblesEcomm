@@ -10,7 +10,7 @@ const extractDomain = async (req, res, next) => {
         const storeServiceUrl = `${process.env.STORE_SERVICE_URL}/api/store/get-by-domain?domain=${domain}`;
 
         const response = await axios.get(storeServiceUrl);
-        if (!response.data || !response.data.id) {
+        if (!response.data || response.status !== 200 || !response.data.id) {
             return res.status(404).json({ error: "Store not found for this domain" });
         }
 
