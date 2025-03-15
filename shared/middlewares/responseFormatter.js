@@ -6,6 +6,7 @@
  * @param {object|null} errors - Error details for validation issues (optional)
  * @returns {object} - Formatted JSON response
  */
+
 exports.formatResponse = (status, message, data = null, errors = null) => {
     const response = {
         status,

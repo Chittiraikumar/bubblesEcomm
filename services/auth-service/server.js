@@ -5,7 +5,7 @@ const authRoutes = require("./routes/authRoutes");
 const permissionRoutes = require("./routes/permissionRoutes");
 const pool = require("../../database/db-config");
 const errorHandler = require("../../shared/middlewares/errorHandler");
-const formatResponse = require("../../shared/middlewares/responseFormatter");
+const { formatResponse } = require("../../shared/middlewares/responseFormatter");
 
 dotenv.config();
 

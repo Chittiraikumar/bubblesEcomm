@@ -57,10 +57,13 @@ const authController = {
 
             await connection.query(`USE ${process.env.STORE_DB_NAME}`);
             const storeExists = await userModel.checkStoreExists(storeId);
-            if (!storeExists) {
-                connection.release();
-                return res.status(400).json(formatResponse("error", "Store does not exist"));
+            if (req.body.role !== "owner") {
+                const storeExists = await userModel.checkStoreExists(req.body.storeId);
+                if (!storeExists) {
+                    return res.status(400).json(formatResponse("error", "Invalid store request"));
+                }
             }
+            
 
             await connection.query(`USE ${process.env.DB_NAME}`);
             const isValidRole = await userModel.validateUserCreation(req.user?.id, role);
@@ -82,64 +85,78 @@ const authController = {
 
     login: async (req, res) => {
         const { email, password } = req.body;
-
+    
         try {
-            const [users] = await pool.query(
-                "SELECT u.*, r.name AS role FROM users u LEFT JOIN user_roles ur ON u.id = ur.user_id LEFT JOIN roles r ON ur.role_id = r.id WHERE u.email = ?",
-                [email]
-            );
-
-            const user = users[0];
-
+            const user = await userModel.findUserByEmail(email);
+    
             if (!user || !(await bcrypt.compare(password, user.password))) {
                 return res.status(401).json(formatResponse("error", "Invalid credentials"));
             }
-
-            // ✅ Owner Login - No Store Check Needed
+    
+            let storeDetails = null;
+    
+            // ✅ Owner Login (No Store Check)
             if (user.role.toLowerCase() === 'owner') {
                 const accessToken = jwt.sign({ id: user.id, role: user.role }, privateKey, {
                     algorithm: "RS256",
                     expiresIn: process.env.JWT_EXPIRY,
                 });
-
+    
                 const refreshToken = jwt.sign({ id: user.id }, privateKey, {
                     algorithm: "RS256",
                     expiresIn: process.env.JWT_REFRESH_EXPIRY,
                 });
-
+    
                 await redis.set(`refreshToken:${user.id}`, refreshToken, "EX", 604800);
-
-                return res.status(200).json(formatResponse("success", "Owner login successful", { accessToken, refreshToken }));
+    
+                return res.status(200).json(formatResponse("success", "Owner login successful", {
+                    accessToken,
+                    refreshToken,
+                    user: {
+                        name: user.name,
+                        email: user.email,
+                        phone: user.phone,
+                        role: user.role,
+                    }
+                }));
             }
-
-            // ✅ Non-Owner Login: Store Check Required
+    
+            // ✅ Non-Owner Login (Store Check Required)
             const storeId = req.storeId;
             if (!storeId) {
                 return res.status(400).json(formatResponse("error", "Store ID is required for non-owner roles"));
             }
-
-            const [storeCheck] = await pool.query(
-                "SELECT * FROM stores WHERE id = ?",
-                [storeId]
-            );
-
-            if (!storeCheck.length) {
+    
+            storeDetails = await storeModel.getStoreById(storeId);
+    
+            if (!storeDetails) {
                 return res.status(404).json(formatResponse("error", "Store not found"));
             }
-
+    
             // ✅ Generate Tokens for Non-Owner
             const accessToken = jwt.sign({ id: user.id, role: user.role, storeId }, privateKey, {
                 algorithm: "RS256",
                 expiresIn: process.env.JWT_EXPIRY,
             });
-
+    
             const refreshToken = jwt.sign({ id: user.id }, privateKey, {
                 algorithm: "RS256",
                 expiresIn: process.env.JWT_REFRESH_EXPIRY,
             });
-
+    
             await redis.set(`refreshToken:${user.id}`, refreshToken, "EX", 604800);
-            return res.status(200).json(formatResponse("success", "Login successful", { accessToken, refreshToken }));
+    
+            return res.status(200).json(formatResponse("success", "Login successful", {
+                accessToken,
+                refreshToken,
+                user: {
+                    name: user.name,
+                    email: user.email,
+                    phone: user.phone,
+                    role: user.role,
+                },
+                store: storeDetails
+            }));
         } catch (error) {
             console.error("❌ Login Error:", error);
             return res.status(500).json(formatResponse("error", "Login failed", null, { error: error.message }));

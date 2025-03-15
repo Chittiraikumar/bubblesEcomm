@@ -57,15 +57,22 @@ const createUser = async (connection, name, phone, email, hashedPassword, roleId
 
 // Check if Store Exists
 const checkStoreExists = async (storeId) => {
+    console.log("🔍 Checking Store ID:", storeId);  // ✅ Add this for debugging
+
     const connection = await pool.getConnection();
     try {
         await connection.query(`USE ${process.env.STORE_DB_NAME}`);
         const [store] = await connection.query("SELECT id FROM stores WHERE id = ?", [storeId]);
+
+        console.log("🟢 Store Check Result:", store);  // ✅ Add this for debugging
+
         return store.length > 0;
     } finally {
         connection.release();
     }
 };
+
+
 
 // Validate Role Creation
 const validateUserCreation = async (requestingUserId, newRoleId) => {
@@ -84,9 +91,17 @@ const validateUserCreation = async (requestingUserId, newRoleId) => {
 // Find User by Email
 const findUserByEmail = async (email) => {
     await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
-    const [users] = await pool.query("SELECT * FROM users WHERE email = ?", [email]);
-    return users[0];
+    const [users] = await pool.query(`
+        SELECT u.id, u.name, u.email, u.password, u.store_id, r.name AS role 
+        FROM users u
+        LEFT JOIN user_roles ur ON u.id = ur.user_id
+        LEFT JOIN roles r ON ur.role_id = r.id
+        WHERE u.email = ?
+    `, [email]);
+
+    return users[0]; // Ensure the result includes 'role'
 };
+
 
 // Find User by ID
 const findUserById = async (userId) => {
@@ -116,4 +131,16 @@ const isOwner = async (email) => {
     return users[0] && users[0].role.toLowerCase() === 'owner';
 };
 
-module.exports = { createUser, checkStoreExists, validateUserCreation, findUserByEmail, findUserById, isOwner };
+// Retrieve store details by ID
+const getStoreById = async (storeId) => {
+    const connection = await pool.getConnection();
+    try {
+        await connection.query(`USE ${process.env.STORE_DB_NAME}`);
+        const [stores] = await connection.query("SELECT * FROM stores WHERE id = ?", [storeId]);
+        return stores.length ? stores[0] : null;
+    } finally {
+        connection.release();
+    }
+};
+
+module.exports = { createUser, checkStoreExists, validateUserCreation, findUserByEmail, findUserById, isOwner, getStoreById };

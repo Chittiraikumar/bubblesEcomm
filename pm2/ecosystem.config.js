@@ -13,6 +13,7 @@ module.exports = {
         DB_USER: "root",
         DB_PASSWORD: "",
         DB_NAME: "pm2_bubbles_ecomm_auth_db",
+        AUTH_DB_NAME:"pm2_bubbles_ecomm_auth_db",
         STORE_DB_NAME: "pm2_bubbles_ecomm_store_db",
         JWT_ALGORITHM: "RS256",
         PRIVATE_KEY_PATH: "./shared/keys/private.pem",

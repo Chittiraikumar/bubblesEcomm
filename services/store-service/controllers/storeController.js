@@ -1,5 +1,5 @@
 const pool = require("../../../database/db-config");
-const formatResponse = require("../../../shared/middlewares/responseFormatter");
+const { formatResponse } = require("../../../shared/middlewares/responseFormatter");
 
 exports.createStore = async (req, res) => {
     try {

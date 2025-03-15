@@ -2,7 +2,6 @@ const express = require("express");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const extractDomain = require("../middlewares/extractDomain");
 const pool = require("../../../database/db-config");
-const { refreshToken } = require("../controllers/authController");
 const { register, login, getUser } = require("../controllers/authController");
 const userModel = require("../models/userModel");
 
@@ -47,7 +46,5 @@ router.post(
 // Get user route: Fetch logged-in user details
 router.get("/user", verifyToken, getUser);
 
-// Refresh token route: To refresh the access token using the refresh token
-router.post("/refresh-token", refreshToken);
 
 module.exports = router;
