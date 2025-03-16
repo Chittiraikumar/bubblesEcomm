@@ -20,7 +20,7 @@ module.exports = {
         PUBLIC_KEY_PATH: "./shared/keys/public.pem",
         STORE_SERVICE_URL: "http://localhost:5002",
         ALLOW_OWNER_CREATION: true,
-        MAX_STORES_PER_OWNER: 10,
+        MAX_STORES_PER_OWNER: 1,
       },
     },
     {

@@ -25,3 +25,27 @@ INSERT INTO permissions (feature, action) VALUES
 ('cart', 'edit'),
 ('cart', 'delete'),
 ('cart', 'view');
+
+
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.name = 'owner';
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON 
+    ( (p.feature = 'stores' AND p.action IN ('view', 'edit')) OR
+      (p.feature = 'products' AND p.action IN ('create', 'view', 'edit', 'delete')) )
+WHERE r.name = 'admin';
+
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON 
+    ( (p.feature IN ('stores', 'products') AND p.action = 'view') )
+WHERE r.name = 'customer';

@@ -9,7 +9,7 @@ CREATE TABLE users (
     phone VARCHAR(20) UNIQUE NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
-    store_id INT DEFAULT NULL,  -- Reference only (No FK Constraint)
+    user_code VARCHAR(255) UNIQUE NOT NULL, -- Added User Code (prefix + padded ID + suffix)
     is_deleted BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -18,7 +18,9 @@ CREATE TABLE users (
 -- 2️⃣ Roles Table (Owner, Admin, Manager, Employee, Customer)
 CREATE TABLE roles (
     id INT PRIMARY KEY AUTO_INCREMENT,
-    name ENUM('owner', 'admin', 'manager', 'employee', 'customer') UNIQUE NOT NULL
+    name ENUM('owner', 'admin', 'manager', 'employee', 'customer') UNIQUE NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
 -- 3️⃣ User Roles Table (Assign a user to a role)
@@ -27,6 +29,7 @@ CREATE TABLE user_roles (
     user_id INT NOT NULL,
     role_id INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
 );
@@ -35,24 +38,33 @@ CREATE TABLE user_roles (
 CREATE TABLE permissions (
     id INT PRIMARY KEY AUTO_INCREMENT,
     feature VARCHAR(255) NOT NULL,  -- Example: 'products', 'transactions', 'employees'
-    action ENUM('view', 'edit', 'delete', 'create') NOT NULL
+    action ENUM('view', 'edit', 'delete', 'create') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
-CREATE TABLE owner_stores (
+CREATE TABLE user_stores (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    owner_id INT NOT NULL,  -- References `users.id`
-    store_id INT NOT NULL,  -- References `pm2_bubbles_ecomm_store_db.stores.id`
+    user_id INT NOT NULL,       -- References `users.id`
+    store_id INT NOT NULL,      -- References `pm2_bubbles_ecomm_store_db.stores.id`
+    role_id INT NOT NULL,       -- Role for this user *in this store*
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
 );
 
-CREATE TABLE refresh_tokens (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    refresh_token TEXT NOT NULL,
+CREATE TABLE role_permissions (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    role_id INT NOT NULL,
+    permission_id INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
+    FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE
 );
+
 
 
 CREATE DATABASE pm2_bubbles_ecomm_store_db;
@@ -64,9 +76,11 @@ CREATE TABLE stores (
     store_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     phone VARCHAR(20) UNIQUE NOT NULL,
-    domain_name VARCHAR(255) UNIQUE NOT NULL,  -- Store's domain
+    domain_name VARCHAR(255) UNIQUE NOT NULL,
     location VARCHAR(255),
     address TEXT,
+    store_prefix VARCHAR(4) NOT NULL,
+    store_suffix VARCHAR(4),
     is_deleted BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
