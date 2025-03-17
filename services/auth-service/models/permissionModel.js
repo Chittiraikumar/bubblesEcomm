@@ -1,5 +1,12 @@
 const pool = require("../../../database/db-config");
 
+/**
+ * ✅ Check if a user has permission for a specific feature and action.
+ * @param {number} userId 
+ * @param {string} feature 
+ * @param {string} action 
+ * @returns {boolean}
+ */
 const checkRolePermission = async (userId, feature, action) => {
     try {
         const [rows] = await pool.query(
@@ -11,58 +18,84 @@ const checkRolePermission = async (userId, feature, action) => {
             [userId, feature, action]
         );
 
-        return rows[0].count > 0;
+        return rows[0]?.count > 0;
     } catch (error) {
         console.error("❌ Error checking role permission:", error);
         return false;
     }
 };
 
+/**
+ * ✅ Get all roles assigned to a user.
+ * @param {number} userId 
+ * @returns {Array<string>}
+ */
 const getUserRoles = async (userId) => {
     try {
         const [roles] = await pool.query(
-            `SELECT r.name FROM user_roles ur
+            `SELECT r.name 
+             FROM user_roles ur
              JOIN roles r ON ur.role_id = r.id
              WHERE ur.user_id = ?`,
             [userId]
         );
-        return roles.map((role) => role.name);
+
+        return roles.map(role => role.name);
     } catch (error) {
         console.error("❌ Error fetching user roles:", error);
         return [];
     }
 };
 
+/**
+ * ✅ Validate whether a user can perform a feature-action.
+ * @param {number} userId 
+ * @param {string} feature 
+ * @param {string} action 
+ * @returns {boolean}
+ */
 const canUserPerformAction = async (userId, feature, action) => {
     try {
-        const userRoles = await getUserRoles(userId);  
+        const userRoles = await getUserRoles(userId);
 
-        if (userRoles.includes("owner")) return true; // Owners can do everything
+        if (userRoles.includes("owner")) {
+            return true; // Owner bypass
+        }
 
-        return await this.checkRolePermission(userId, feature, action);
+        return await checkRolePermission(userId, feature, action);
     } catch (error) {
-        console.error("❌ Error in permission check:", error);
+        console.error("❌ Error validating user action:", error);
         return false;
     }
 };
 
+/**
+ * ✅ Create a new permission (feature + action).
+ * @param {string} feature 
+ * @param {string} action 
+ * @returns {number} permissionId
+ */
 const createPermission = async (feature, action) => {
     try {
         const [result] = await pool.query(
-            "INSERT INTO permissions (feature, action) VALUES (?, ?)",
+            `INSERT INTO permissions (feature, action) VALUES (?, ?)`,
             [feature, action]
         );
+
         return result.insertId;
     } catch (error) {
-        console.error("❌ Error inserting permission into DB:", error);
+        console.error("❌ Error creating permission:", error);
         throw error;
     }
 };
 
-// ✅ FIX: Ensure `getPermissions` function exists
+/**
+ * ✅ Get all permissions.
+ * @returns {Array<object>}
+ */
 const getPermissions = async () => {
     try {
-        const [permissions] = await pool.query("SELECT * FROM permissions");
+        const [permissions] = await pool.query(`SELECT * FROM permissions`);
         return permissions;
     } catch (error) {
         console.error("❌ Error fetching permissions:", error);
@@ -70,24 +103,32 @@ const getPermissions = async () => {
     }
 };
 
-
+/**
+ * ✅ Validate if a creatorRole can assign a targetRole.
+ * Requires the creator to have 'users:edit' permission.
+ * @param {string} creatorRole 
+ * @param {string} targetRole 
+ * @returns {boolean}
+ */
 const validateRoleAssignment = async (creatorRole, targetRole) => {
     try {
-        console.log(`🔍 Checking if ${creatorRole} can assign ${targetRole}...`);
-
         const [rows] = await pool.query(
-            `SELECT rp.* 
+            `SELECT rp.*
              FROM role_permissions rp
-             JOIN roles r ON rp.role_id = r.id
+             JOIN roles r_creator ON rp.role_id = r_creator.id
              JOIN permissions p ON rp.permission_id = p.id
-             WHERE r.name = ? AND p.feature = 'users' AND p.action = 'edit'
-             AND EXISTS (
-                SELECT 1 FROM roles r2 WHERE r2.name = ? AND r2.id = rp.role_id
-             )`,
+             WHERE r_creator.name = ? 
+               AND p.feature = 'users' 
+               AND p.action = 'edit'
+               AND EXISTS (
+                   SELECT 1 
+                   FROM roles r_target 
+                   WHERE r_target.name = ? 
+                     AND r_target.id = rp.role_id
+               )`,
             [creatorRole, targetRole]
         );
 
-        console.log("🔹 Query Result:", rows);
         return rows.length > 0;
     } catch (error) {
         console.error("❌ Error validating role assignment:", error);
@@ -95,5 +136,11 @@ const validateRoleAssignment = async (creatorRole, targetRole) => {
     }
 };
 
-
-module.exports = { checkRolePermission, getUserRoles, canUserPerformAction, createPermission, getPermissions, validateRoleAssignment, }; 
+module.exports = {
+    checkRolePermission,
+    getUserRoles,
+    canUserPerformAction,
+    createPermission,
+    getPermissions,
+    validateRoleAssignment
+};

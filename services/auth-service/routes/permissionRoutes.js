@@ -1,20 +1,36 @@
 const express = require("express");
 const router = express.Router();
 
-// ✅ Corrected imports
-const { assignPermission, createPermission, getAllPermissions } = require("../controllers/permissionController");
+// ✅ Permission controllers
+const {
+  assignPermission,
+  createPermission,
+  getAllPermissions
+} = require("../controllers/permissionController");
+
+// ✅ Middleware for token verification and optional permission checks
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
-const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
+// You can use `verifyPermission` if you want to restrict specific routes further.
 
+// ===============================================
+// ✅ Routes for Permission Management (Admin Only?)
+// ===============================================
 
-// ✅ Route to assign permissions
+/**
+ * ✅ Assign a permission to a role
+ * Requires: verifyToken (auth)
+ * Optionally: Add verifyPermission if you want to restrict to certain roles (ex: admin only)
+ */
 router.post("/assign", verifyToken, assignPermission);
 
-// ✅ Route to list all permissions
+/**
+ * ✅ Get a list of all available permissions
+ */
 router.get("/list", verifyToken, getAllPermissions);
 
-// ✅ Route to create a permission
+/**
+ * ✅ Create a new permission (feature + action)
+ */
 router.post("/create", verifyToken, createPermission);
-
 
 module.exports = router;

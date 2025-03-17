@@ -2,309 +2,148 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
-
-const redis = require("../../../shared/config/redisClient");
 const pool = require("../../../database/db-config");
+const redis = require("../../../shared/config/redisClient");
 const userModel = require("../models/userModel");
 
 const { formatResponse, handleDatabaseError, handleValidationError } = require("../../../shared/middlewares/responseFormatter");
 
-// Load RSA keys for JWT
-const privateKeyPath = path.resolve(__dirname, "../../../shared/keys/private.pem");
-const publicKeyPath = path.resolve(__dirname, "../../../shared/keys/public.pem");
+const privateKey = fs.readFileSync(path.resolve(__dirname, "../../../shared/keys/private.pem"), "utf8");
 
-if (!fs.existsSync(privateKeyPath) || !fs.existsSync(publicKeyPath)) {
-    throw new Error("❌ RSA keys are missing in /shared/keys/");
-}
-
-const privateKey = fs.readFileSync(privateKeyPath, "utf8");
-const publicKey = fs.readFileSync(publicKeyPath, "utf8");
-
-/**
- * ✅ Helper to generate JWT tokens
- */
+/** ✅ JWT Token Generator */
 const generateTokens = async (userId, role, storeId = null) => {
     const accessToken = jwt.sign({ id: userId, role, storeId }, privateKey, {
         algorithm: "RS256",
-        expiresIn: process.env.JWT_EXPIRY
+        expiresIn: process.env.JWT_EXPIRY,
     });
-
     const refreshToken = jwt.sign({ id: userId }, privateKey, {
         algorithm: "RS256",
-        expiresIn: process.env.JWT_REFRESH_EXPIRY
+        expiresIn: process.env.JWT_REFRESH_EXPIRY,
     });
 
     await redis.set(`refreshToken:${userId}`, refreshToken, "EX", 604800);
-
     return { accessToken, refreshToken };
-};
-
-/**
- * ✅ Helper to check if user is owner
- */
-const ownerCheck = async (userId) => {
-    const ownerCheck = await userModel.isOwnerById(userId);
-
-    if (!ownerCheck.success) {
-        return { success: false, message: ownerCheck.message || "Unable to verify owner status" };
-    }
-
-    if (!ownerCheck.isOwner) {
-        return { success: false, message: "Access denied. Only owners are allowed to perform this action." };
-    }
-
-    return { success: true };
 };
 
 const authController = {
 
-    /**
-     * ✅ Register a new user (Owner or Non-Owner)
-     */
+    /** ✅ Register (Owner or Non-Owner) */
     register: async (req, res) => {
         const { name, phone, email, password, role } = req.body;
-
-        // ✅ Basic Validation
-        const missingFields = {};
-        if (!name) missingFields.name = "Name is required.";
-        if (!phone) missingFields.phone = "Phone number is required.";
-        if (!email) missingFields.email = "Email is required.";
-        if (!password) missingFields.password = "Password is required.";
-        if (!role) missingFields.role = "Role is required.";
-
+        const missingFields = userModel.validateRequiredFields({ name, phone, email, password, role });
         if (Object.keys(missingFields).length > 0) {
             return res.status(400).json(handleValidationError(missingFields));
         }
 
-        let connection;
         try {
-            connection = await pool.getConnection();
-            await connection.beginTransaction();
-
             const hashedPassword = await bcrypt.hash(password, 10);
-
-            /**
-             * ✅ Registering OWNER
-             */
-            if (role.toLowerCase() === 'owner') {
-                const userCode = `OWNER_${Date.now()}`;
-
-                const ownerResult = await userModel.createUser(
-                    connection,
-                    name,
-                    phone,
-                    email,
-                    hashedPassword,
-                    role,
-                    null,
-                    userCode
-                );
-
-                if (!ownerResult.success) {
-                    connection.release();
-                    return res.status(400).json(formatResponse("error", ownerResult.message));
-                }
-
-                await connection.commit();
-                connection.release();
-
-                return res.status(201).json(formatResponse("success", "Owner registered successfully", {
-                    userId: ownerResult.userId,
-                    userCode
-                }));
-            }
-
-            /**
-             * ✅ Registering NON-OWNER (Admin, Manager, Employee, Customer)
-             */
-            const storeIdFromToken = req.user?.storeId;
-            if (!storeIdFromToken) {
-                connection.release();
-                return res.status(400).json(formatResponse("error", "Store ID missing in token"));
-            }
-
-            // ✅ Validate store existence and get prefix/suffix
-            await connection.query(`USE ${process.env.STORE_DB_NAME}`);
-            const [storeRows] = await connection.query(
-                `SELECT id, store_prefix, store_suffix FROM stores WHERE id = ?`,
-                [storeIdFromToken]
-            );
-
-            if (!storeRows.length) {
-                connection.release();
-                return res.status(400).json(formatResponse("error", "Invalid store request"));
-            }
-
-            const { store_prefix, store_suffix } = storeRows[0];
-
-            // ✅ Validate user access to store (owner/admin creating users)
-            await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
-            const [storeAccess] = await connection.query(
-                `SELECT * FROM user_stores WHERE user_id = ? AND store_id = ?`,
-                [req.user.id, storeIdFromToken]
-            );
-
-            if (!storeAccess.length) {
-                connection.release();
-                return res.status(403).json(formatResponse("error", "You do not have permission to create users for this store"));
-            }
-
-            // ✅ Validate role creation permissions
-            const isValidRole = await userModel.validateUserCreation(req.user.id, role);
-            if (!isValidRole) {
-                connection.release();
-                return res.status(403).json(formatResponse("error", "You don't have permission to create this role"));
-            }
-
-            // ✅ Generate user_code using prefix/suffix
-            const userCode = await userModel.generateUserCode(store_prefix, store_suffix, storeIdFromToken);
-
-            // ✅ Create user
-            const userResult = await userModel.createUser(
-                connection,
+            const user = await userModel.registerUser({
                 name,
                 phone,
                 email,
                 hashedPassword,
                 role,
-                storeIdFromToken,
-                userCode
-            );
+                requesterId: req.user?.id,
+                storeId: req.user?.storeId
+            });
 
-            if (!userResult.success) {
-                connection.release();
-                return res.status(400).json(formatResponse("error", userResult.message));
+            if (!user.success) {
+                return res.status(400).json(formatResponse("error", user.message));
             }
 
-            await connection.commit();
-            connection.release();
-
-            return res.status(201).json(formatResponse("success", "User registered successfully", {
-                userId: userResult.userId,
-                userCode
-            }));
+            return res.status(201).json(formatResponse("success", user.message, user.data));
 
         } catch (error) {
-            if (connection) await connection.rollback();
-            if (connection) connection.release();
-            console.error("❌ Registration Error:", error);
+            console.error("❌ Register Error:", error);
             return res.status(500).json(handleDatabaseError(error));
         }
     },
 
-    /**
-     * ✅ Login (Owner & Non-Owner)
-     */
-    login: async (req, res) => {
+    /** ✅ Login */
+    login : async (req, res) => {
         const { email, password } = req.body;
-
         let connection;
+    
         try {
             const user = await userModel.findUserByEmail(email);
-
+    
             if (!user || !(await bcrypt.compare(password, user.password))) {
                 return res.status(401).json(formatResponse("error", "Invalid credentials"));
             }
-
+    
             connection = await pool.getConnection();
-
-            /**
-             * ✅ Owner Login
-             */
+    
+            // ✅ Owner Login
             if (user.role.toLowerCase() === 'owner') {
-                const [ownerStores] = await connection.query(
-                    `SELECT us.store_id, s.store_name, s.email, s.phone, s.domain_name, s.location, s.address
-                     FROM user_stores us
-                     JOIN pm2_bubbles_ecomm_store_db.stores s ON us.store_id = s.id
-                     WHERE us.user_id = ?`,
-                    [user.id]
-                );
-
-                let responsePayload = {
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    role: user.role
-                };
-
-                // If owner has stores, require domain to pick one store
-                if (ownerStores.length > 0) {
-                    const domain = req.headers.host;
-                    if (!domain) {
-                        connection.release();
-                        return res.status(400).json(formatResponse("error", "Host header is required to identify the store"));
-                    }
-
-                    const store = ownerStores.find(s => s.domain_name === domain);
-                    if (!store) {
-                        connection.release();
-                        return res.status(404).json(formatResponse("error", "Store not found for the given host"));
-                    }
-
-                    const { accessToken, refreshToken } = await generateTokens(user.id, user.role, store.store_id);
-
+                const [ownerStores] = await connection.query(`
+                    SELECT us.store_id, s.store_name, s.domain_name
+                    FROM user_stores us
+                    JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
+                    WHERE us.user_id = ?
+                `, [user.id]);
+    
+                if (!ownerStores.length) {
                     connection.release();
-
-                    return res.status(200).json(formatResponse("success", "Owner login successful with store", {
-                        accessToken,
-                        refreshToken,
-                        user: responsePayload,
-                        store: {
-                            id: store.store_id,
-                            store_name: store.store_name,
-                            email: store.email,
-                            phone: store.phone,
-                            domain_name: store.domain_name,
-                            location: store.location,
-                            address: store.address
-                        }
-                    }));
+                    return res.status(404).json(formatResponse("error", "No stores assigned to this owner."));
                 }
-
-                // Owner without store
-                const { accessToken, refreshToken } = await generateTokens(user.id, user.role);
-
+    
+                const domain = req.headers.host?.toLowerCase();
+                let store = ownerStores[0];
+    
+                if (domain) {
+                    const matchedStore = ownerStores.find(s => s.domain_name.toLowerCase() === domain);
+                    if (matchedStore) {
+                        store = matchedStore;
+                    }
+                }
+    
+                const { accessToken, refreshToken } = await generateTokens(user.id, user.role, store.store_id);
+    
                 connection.release();
-
+    
                 return res.status(200).json(formatResponse("success", "Owner login successful", {
                     accessToken,
                     refreshToken,
-                    user: responsePayload
+                    user: {
+                        id: user.id,
+                        name: user.name,
+                        email: user.email,
+                        role: user.role
+                    },
+                    store
                 }));
             }
-
-            /**
-             * ✅ Non-Owner Login
-             */
-            const [userStores] = await connection.query(
-                `SELECT us.store_id, s.store_name, s.email, s.phone, s.domain_name, s.location, s.address
-                 FROM user_stores us
-                 JOIN pm2_bubbles_ecomm_store_db.stores s ON us.store_id = s.id
-                 WHERE us.user_id = ?`,
-                [user.id]
-            );
-
+    
+            // ✅ Non-Owner Login (Admin, Manager, Employee, Customer)
+            const [userStores] = await connection.query(`
+                SELECT us.store_id, s.store_name, s.domain_name
+                FROM user_stores us
+                JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
+                WHERE us.user_id = ?
+            `, [user.id]);
+    
             if (!userStores.length) {
                 connection.release();
                 return res.status(403).json(formatResponse("error", "User is not assigned to any store"));
             }
-
-            const domain = req.headers.host;
+    
+            const domain = req.headers.host?.toLowerCase();
             let store = userStores[0];
-
+    
             if (domain) {
-                const matchedStore = userStores.find(s => s.domain_name === domain);
-                if (!matchedStore) {
+                const matchedStore = userStores.find(s => s.domain_name.toLowerCase() === domain);
+                if (matchedStore) {
+                    store = matchedStore;
+                } else {
                     connection.release();
-                    return res.status(404).json(formatResponse("error", "Store not found for the given host"));
+                    return res.status(404).json(formatResponse("error", "Store not found for the given domain"));
                 }
-                store = matchedStore;
             }
-
+    
             const { accessToken, refreshToken } = await generateTokens(user.id, user.role, store.store_id);
-
+    
             connection.release();
-
+    
             return res.status(200).json(formatResponse("success", "Login successful", {
                 accessToken,
                 refreshToken,
@@ -314,31 +153,21 @@ const authController = {
                     email: user.email,
                     role: user.role
                 },
-                store: {
-                    id: store.store_id,
-                    store_name: store.store_name,
-                    email: store.email,
-                    phone: store.phone,
-                    domain_name: store.domain_name,
-                    location: store.location,
-                    address: store.address
-                }
+                store
             }));
-
+    
         } catch (error) {
             if (connection) connection.release();
             console.error("❌ Login Error:", error);
             return res.status(500).json(handleDatabaseError(error));
         }
     },
+    
 
-    /**
-     * ✅ Logout a user
-     */
+    /** ✅ Logout */
     logout: async (req, res) => {
         try {
-            const userId = req.user.id;
-            await redis.del(`refreshToken:${userId}`);
+            await redis.del(`refreshToken:${req.user.id}`);
             return res.status(200).json(formatResponse("success", "User logged out successfully"));
         } catch (error) {
             console.error("❌ Logout Error:", error);
@@ -346,24 +175,132 @@ const authController = {
         }
     },
 
-    /**
-     * ✅ Get user details
-     */
+    /** ✅ Get User Info */
     getUser: async (req, res) => {
         try {
-            const userId = req.user.id;
-            const user = await userModel.findUserById(userId);
-
+            const user = await userModel.findUserById(req.user.id);
             if (!user) {
                 return res.status(404).json(formatResponse("error", "User not found"));
             }
-
             return res.status(200).json(formatResponse("success", "User retrieved successfully", user));
         } catch (error) {
             console.error("❌ Get User Error:", error);
             return res.status(500).json(handleDatabaseError(error));
         }
+    },
+
+    /** ✅ Customer Self-Register by Domain */
+    registerCustomerByDomain: async (req, res) => {
+        const { name, email, phone, password } = req.body;
+        const domain = req.headers.host?.toLowerCase();
+
+        const missingFields = userModel.validateRequiredFields({ name, phone, email, password });
+        if (Object.keys(missingFields).length > 0) {
+            return res.status(400).json(handleValidationError(missingFields));
+        }
+
+        try {
+            const result = await userModel.registerCustomer({
+                name, email, phone, password, domain
+            });
+
+            if (!result.success) {
+                return res.status(400).json(formatResponse("error", result.message));
+            }
+
+            return res.status(201).json(formatResponse("success", result.message, result.data));
+
+        } catch (error) {
+            console.error("❌ registerCustomerByDomain Error:", error);
+            return res.status(500).json(handleDatabaseError(error));
+        }
+    },
+
+    /** ✅ Customer Login by Domain */
+    loginCustomerByDomain : async (req, res) => {
+        const { email, password } = req.body;
+        const domain = req.headers.host?.toLowerCase();
+    
+        let connection;
+        try {
+            connection = await pool.getConnection();
+    
+            // 1. Get store by domain
+            await connection.query(`USE ${process.env.STORE_DB_NAME}`);
+            const [storeRows] = await connection.query(`
+                SELECT id, store_name, domain_name
+                FROM stores
+                WHERE LOWER(domain_name) = ? AND is_deleted = FALSE
+            `, [domain]);
+    
+            if (!storeRows.length) {
+                connection.release();
+                return res.status(404).json(formatResponse("error", "Store not found for this domain"));
+            }
+    
+            const store = storeRows[0];
+            const storeId = store.id;
+    
+            // 2. Switch to AUTH DB
+            await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+    
+            // 3. Find user
+            const [userRows] = await connection.query(`
+                SELECT u.id, u.name, u.email, u.password, r.name AS role
+                FROM users u
+                JOIN user_roles ur ON u.id = ur.user_id
+                JOIN roles r ON ur.role_id = r.id
+                WHERE u.email = ?
+            `, [email]);
+    
+            if (!userRows.length) {
+                connection.release();
+                return res.status(404).json(formatResponse("error", "Invalid email or password"));
+            }
+    
+            const user = userRows[0];
+    
+            // 4. Validate customer role
+            if (user.role.toLowerCase() !== 'customer') {
+                connection.release();
+                return res.status(403).json(formatResponse("error", "Only customers can login from this route"));
+            }
+    
+            // 5. Validate password
+            const isPasswordValid = await bcrypt.compare(password, user.password);
+            if (!isPasswordValid) {
+                connection.release();
+                return res.status(401).json(formatResponse("error", "Invalid email or password"));
+            }
+    
+            // 6. Generate JWT tokens ✅
+            const { accessToken, refreshToken } = await generateTokens(user.id, user.role, storeId);
+    
+            connection.release();
+    
+            return res.status(200).json(formatResponse("success", "Customer login successful", {
+                accessToken,
+                refreshToken,
+                user: {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role
+                },
+                store: {
+                    id: store.id,
+                    store_name: store.store_name,
+                    domain_name: store.domain_name
+                }
+            }));
+    
+        } catch (error) {
+            if (connection) connection.release();
+            console.error("❌ loginCustomerByDomain Error:", error);
+            return res.status(500).json(handleDatabaseError(error));
+        }
     }
+    
 };
 
 module.exports = authController;

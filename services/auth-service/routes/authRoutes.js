@@ -2,7 +2,7 @@ const express = require("express");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const extractDomain = require("../middlewares/extractDomain");
 const pool = require("../../../database/db-config");
-const { register, login, getUser } = require("../controllers/authController");
+const { register, login, getUser, registerCustomerByDomain, loginCustomerByDomain } = require("../controllers/authController");
 const userModel = require("../models/userModel");
 
 const router = express.Router();
@@ -20,6 +20,9 @@ router.post(
   verifyToken, 
   register
 );
+
+router.post("/register-customer", registerCustomerByDomain);
+router.post("/login-customer", loginCustomerByDomain);
 
 
 // Create route: For regular user creation (admin, manager, etc.)

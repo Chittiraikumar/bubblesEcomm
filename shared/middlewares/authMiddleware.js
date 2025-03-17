@@ -1,8 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const jwt = require("jsonwebtoken");
-const formatResponse = require("../../shared/middlewares/responseFormatter");
-
+const { formatResponse } = require("../middlewares/responseFormatter");
 const privateKeyPath = path.resolve(__dirname, "../../shared/keys/private.pem");
 const publicKeyPath = path.resolve(__dirname, "../../shared/keys/public.pem");
 

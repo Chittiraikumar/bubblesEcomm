@@ -1,139 +1,191 @@
 const pool = require("../../../database/db-config");
+const bcrypt = require("bcryptjs");
 
-/**
- * ✅ Create a new user and assign a role in user_stores
- * Generates user_code and links user to a store and role.
- */
-const createUser = async (connection, name, phone, email, hashedPassword, roleName, storeId = null, userCode = null) => {
+/** ✅ Validate required fields */
+const validateRequiredFields = (fields) => {
+    const missing = {};
+    Object.entries(fields).forEach(([key, value]) => {
+        if (!value) missing[key] = `${capitalizeFirstLetter(key)} is required.`;
+    });
+    return missing;
+};
+
+/** ✅ Helper to capitalize */
+const capitalizeFirstLetter = (string) => string.charAt(0).toUpperCase() + string.slice(1);
+
+/** ✅ Register User (Owner or Non-Owner) */
+const registerUser = async ({ name, phone, email, hashedPassword, role, requesterId, storeId }) => {
+    const connection = await pool.getConnection();
     try {
         await connection.beginTransaction();
 
-        // ✅ Check for existing email and/or phone
-        const [existingUser] = await connection.query(
-            "SELECT email, phone FROM users WHERE email = ? OR phone = ?",
-            [email, phone]
-        );
-
-        if (existingUser.length) {
-            await connection.rollback();
-
-            // 🛑 Identify which fields are duplicates
-            const duplicateFields = [];
-            if (existingUser[0].email === email) duplicateFields.push("email");
-            if (existingUser[0].phone === phone) duplicateFields.push("phone");
-
-            const errorMessage = `User with this ${duplicateFields.join(" and ")} already exists.`;
-
-            console.warn(`❌ Duplicate User Found: ${errorMessage}`);
-
-            // Return a clean error to the controller
-            return { success: false, message: errorMessage };
+        if (role.toLowerCase() === "owner") {
+            const userCode = `OWNER_${Date.now()}`;
+            const user = await createUser(connection, { name, phone, email, hashedPassword, role, userCode });
+            await connection.commit();
+            return { success: true, message: "Owner registered", data: user };
         }
 
-        // ✅ Insert into users table
-        const [userResult] = await connection.query(
-            "INSERT INTO users (uuid, user_code, name, phone, email, password) VALUES (UUID(), ?, ?, ?, ?, ?)",
-            [userCode, name, phone, email, hashedPassword]
-        );
+        const store = await getStoreById(connection, storeId);
+        if (!store) throw new Error("Invalid store");
 
-        const userId = userResult.insertId;
+        const isAllowed = await validateUserCreation(requesterId, role);
+        if (!isAllowed) throw new Error("Role assignment not allowed");
 
-        // ✅ Get role_id from roles table
-        const [roleRows] = await connection.query(
-            "SELECT id FROM roles WHERE name = ?",
-            [roleName]
-        );
-
-        if (!roleRows.length) {
-            throw new Error(`Role not found: ${roleName}`);
-        }
-
-        const roleId = roleRows[0].id;
-
-        // ✅ Insert into user_roles table
-        await connection.query(
-            "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-            [userId, roleId]
-        );
-
-        // ✅ If storeId provided, link user to user_stores
-        if (storeId) {
-            await connection.query(
-                "INSERT INTO user_stores (user_id, store_id, role_id) VALUES (?, ?, ?)",
-                [userId, storeId, roleId]
-            );
-        }
+        const userCode = await generateUserCode(connection, store.store_prefix, store.store_suffix, storeId);
+        const user = await createUser(connection, { name, phone, email, hashedPassword, role, storeId, userCode });
 
         await connection.commit();
-
-        console.log(`✅ User created: ID=${userId}, role=${roleName}`);
-        if (storeId) {
-            console.log(`✅ user_stores linked: storeId=${storeId}`);
-        }
-
-        return { success: true, userId };
+        return { success: true, message: "User registered", data: user };
 
     } catch (error) {
         await connection.rollback();
-        console.error("❌ Error creating user:", error);
-        throw error;
-    }
-};
-
-
-
-
-/**
- * ✅ Generate user_code based on store prefix, suffix and count of users in the store
- */
-const generateUserCode = async (prefix, suffix, storeId) => {
-    const connection = await pool.getConnection();
-    try {
-        await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
-
-        const [countResult] = await connection.query(
-            `SELECT COUNT(*) AS count FROM user_stores WHERE store_id = ?`,
-            [storeId]
-        );
-
-        const count = countResult[0].count + 1;
-        const paddedCount = count.toString().padStart(4, '0');
-
-        return `${prefix}_${paddedCount}${suffix ? `_${suffix}` : ''}`;
-    } catch (error) {
-        console.error("❌ Error generating user code:", error);
-        throw error;
+        return { success: false, message: error.message };
     } finally {
         connection.release();
     }
 };
 
-/**
- * ✅ Check if a store exists in the store DB by its ID
- */
-const checkStoreExists = async (storeId) => {
+/** ✅ Register Customer by Domain */
+const registerCustomer = async ({ name, email, phone, password, domain }) => {
     const connection = await pool.getConnection();
     try {
-        await connection.query(`USE ${process.env.STORE_DB_NAME}`);
-        const [store] = await connection.query("SELECT id FROM stores WHERE id = ?", [storeId]);
-        return store.length > 0;
+        await connection.beginTransaction();
+
+        const store = await getStoreByDomain(connection, domain);
+        if (!store) throw new Error("Store not found");
+
+        const existing = await findExistingByEmailOrPhone(connection, email, phone);
+        if (existing.length) throw new Error("User with same email/phone already exists");
+
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const userCode = await generateUserCode(connection, store.store_prefix, store.store_suffix, store.id);
+
+        const user = await createUser(connection, {
+            name,
+            phone,
+            email,
+            hashedPassword,
+            role: "customer",
+            storeId: store.id,
+            userCode
+        });
+
+        await connection.commit();
+        return { success: true, message: "Customer registered successfully", data: user };
+
     } catch (error) {
-        console.error("❌ Error checking store existence:", error);
-        throw error;
+        await connection.rollback();
+        return { success: false, message: error.message };
     } finally {
         connection.release();
     }
 };
 
-/**
- * ✅ Validate if a requesting user can create another user with a certain role
- */
-const validateUserCreation = async (requestingUserId, newRoleName) => {
+/** ✅ Login Customer by Domain */
+const loginCustomerByDomain = async ({ email, password, domain }) => {
+    const connection = await pool.getConnection();
+    try {
+        const store = await getStoreByDomain(connection, domain);
+        if (!store) return { success: false, status: 404, message: "Store not found" };
+
+        const user = await findUserByEmail(email);
+        if (!user || user.role.toLowerCase() !== "customer") {
+            return { success: false, status: 401, message: "Invalid customer credentials" };
+        }
+
+        const assigned = await userStoreAssignment(connection, user.id, store.id);
+        if (!assigned) {
+            return { success: false, status: 403, message: "Customer not associated with this store" };
+        }
+
+        const validPass = await bcrypt.compare(password, user.password);
+        if (!validPass) {
+            return { success: false, status: 401, message: "Invalid email or password" };
+        }
+
+        return {
+            success: true,
+            data: {
+                userId: user.id,
+                role: user.role,
+                store: {
+                    id: store.id,
+                    store_name: store.store_name,
+                    domain_name: store.domain_name
+                }
+            }
+        };
+
+    } catch (error) {
+        return { success: false, status: 500, message: error.message };
+    } finally {
+        connection.release();
+    }
+};
+
+/** ✅ Create User */
+const createUser = async (connection, { name, phone, email, hashedPassword, role, storeId = null, userCode }) => {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [existing] = await connection.query(
+        `SELECT id FROM users WHERE email = ? OR phone = ?`, [email, phone]
+    );
+    if (existing.length) {
+        throw new Error("User with this email or phone already exists");
+    }
+
+    const [result] = await connection.query(
+        `INSERT INTO users (uuid, user_code, name, phone, email, password)
+         VALUES (UUID(), ?, ?, ?, ?, ?)`,
+        [userCode, name, phone, email, hashedPassword]
+    );
+
+    const userId = result.insertId;
+
+    const [roleRows] = await connection.query(
+        `SELECT id FROM roles WHERE name = ?`, [role]
+    );
+    if (!roleRows.length) throw new Error(`Role not found: ${role}`);
+
+    const roleId = roleRows[0].id;
+
+    await connection.query(`INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)`, [userId, roleId]);
+
+    if (storeId) {
+        await connection.query(`INSERT INTO user_stores (user_id, store_id, role_id) VALUES (?, ?, ?)`, [userId, storeId, roleId]);
+    }
+
+    return { userId, userCode };
+};
+
+/** ✅ Get Store by ID */
+const getStoreById = async (connection, storeId) => {
+    await connection.query(`USE ${process.env.STORE_DB_NAME}`);
+
+    const [rows] = await connection.query(
+        `SELECT id, store_prefix, store_suffix FROM stores WHERE id = ? AND is_deleted = FALSE`,
+        [storeId]
+    );
+    return rows.length ? rows[0] : null;
+};
+
+/** ✅ Get Store by Domain */
+const getStoreByDomain = async (connection, domain) => {
+    await connection.query(`USE ${process.env.STORE_DB_NAME}`);
+
+    const [rows] = await connection.query(
+        `SELECT id, store_name, store_prefix, store_suffix, domain_name
+         FROM stores
+         WHERE LOWER(domain_name) = LOWER(?) AND is_deleted = FALSE`,
+        [domain]
+    );
+    return rows.length ? rows[0] : null;
+};
+
+/** ✅ Validate User Creation Permission */
+const validateUserCreation = async (requestingUserId, targetRole) => {
     await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
-
-    if (!requestingUserId) {
-        return newRoleName === 'owner';
-    }
 
     const [rows] = await pool.query(
         `SELECT r.name AS role
@@ -142,147 +194,132 @@ const validateUserCreation = async (requestingUserId, newRoleName) => {
          WHERE ur.user_id = ?`,
         [requestingUserId]
     );
-
-    if (!rows.length) {
-        console.log("❌ Requesting user not found or no role assigned");
-        return false;
-    }
+    if (!rows.length) return false;
 
     const requesterRole = rows[0].role.toLowerCase();
 
-    const roleCreationRules = {
+    const rules = {
         owner: ['admin', 'manager', 'employee', 'customer'],
         admin: ['manager', 'employee', 'customer'],
         manager: ['employee', 'customer'],
-        employee: [],
-        customer: [],
+        employee: ['customer'],
+        customer: []
     };
 
-    const canCreate = roleCreationRules[requesterRole]?.includes(newRoleName.toLowerCase()) || false;
-
-    console.log(`🔍 Role Creation Validation: Requester (${requesterRole}) ➡️ New Role (${newRoleName}): ${canCreate}`);
-
-    return canCreate;
+    return rules[requesterRole]?.includes(targetRole.toLowerCase()) || false;
 };
 
-/**
- * ✅ Find user by email (includes role from user_roles/roles)
- */
+/** ✅ Generate User Code */
+const generateUserCode = async (connection, prefix, suffix, storeId) => {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [countResult] = await connection.query(
+        `SELECT COUNT(*) AS count FROM user_stores WHERE store_id = ?`,
+        [storeId]
+    );
+
+    const count = countResult[0].count + 1;
+    const paddedCount = count.toString().padStart(4, '0');
+    return `${prefix}_${paddedCount}${suffix ? `_${suffix}` : ''}`;
+};
+
+/** ✅ Find User by Email */
 const findUserByEmail = async (email) => {
     await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
 
-    const [users] = await pool.query(`
-        SELECT u.id, u.name, u.email, u.password, r.name AS role
-        FROM users u
-        LEFT JOIN user_roles ur ON u.id = ur.user_id
-        LEFT JOIN roles r ON ur.role_id = r.id
-        WHERE u.email = ?
-    `, [email]);
-
-    if (!users.length) {
-        console.warn(`❌ User not found for email: ${email}`);
-        return null;  // Explicitly return null
-    }
-
-    const user = users[0];
-
-    if (!user.role) {
-        console.warn(`❌ No role assigned to user with email: ${email}`);
-        return { ...user, role: null };
-    }
-
-    return user;
+    const [users] = await pool.query(
+        `SELECT u.id, u.name, u.email, u.password, r.name AS role
+         FROM users u
+         LEFT JOIN user_roles ur ON u.id = ur.user_id
+         LEFT JOIN roles r ON ur.role_id = r.id
+         WHERE u.email = ?`,
+        [email]
+    );
+    return users.length ? users[0] : null;
 };
 
-
-/**
- * ✅ Find user by ID (includes role and user_code)
- */
+/** ✅ Find User by ID */
 const findUserById = async (userId) => {
     await pool.query(`USE ${process.env.AUTH_DB_NAME}`);
 
-    const [users] = await pool.query(`
-        SELECT u.id, u.uuid, u.user_code, u.name, u.email, r.name AS role
-        FROM users u
-        LEFT JOIN user_roles ur ON u.id = ur.user_id
-        LEFT JOIN roles r ON ur.role_id = r.id
-        WHERE u.id = ?
-    `, [userId]);
-
-    return users[0] || null;
+    const [users] = await pool.query(
+        `SELECT u.id, u.uuid, u.user_code, u.name, u.email, r.name AS role
+         FROM users u
+         LEFT JOIN user_roles ur ON u.id = ur.user_id
+         LEFT JOIN roles r ON ur.role_id = r.id
+         WHERE u.id = ?`,
+        [userId]
+    );
+    return users.length ? users[0] : null;
 };
 
-/**
- * ✅ Check if the user is an owner (global role check)
- */
+/** ✅ Check if User is Owner */
 const isOwner = async (email) => {
-    try {
-        const [users] = await pool.query(
-            `SELECT u.id, r.name AS role 
-             FROM users u
-             LEFT JOIN user_roles ur ON u.id = ur.user_id
-             LEFT JOIN roles r ON ur.role_id = r.id
-             WHERE u.email = ?`,
-            [email]
-        );
-
-        // ✅ Handle missing user
-        if (!users.length) {
-            console.warn(`❌ User not found for email: ${email}`);
-            return { success: false, message: "User not found" };
-        }
-
-        const role = users[0].role;
-
-        // ✅ Handle missing role assignment
-        if (!role) {
-            console.warn(`❌ No role assigned to user with email: ${email}`);
-            return { success: false, message: "No role assigned to this user" };
-        }
-
-        // ✅ Check for owner role
-        const isOwner = role.toLowerCase() === 'owner';
-        console.log(`🔍 Role found: ${role} ➡️ isOwner: ${isOwner}`);
-
-        return { success: true, isOwner };
-
-    } catch (error) {
-        console.error("❌ isOwner Error:", error);
-        return { success: false, message: "Internal server error", error: error.message };
-    }
+    const user = await findUserByEmail(email);
+    return user?.role?.toLowerCase() === 'owner';
 };
 
+/** ✅ Check User Assigned to Store */
+const userStoreAssignment = async (connection, userId, storeId) => {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
 
-/**
- * ✅ Retrieve store details by ID (prefix/suffix) from store DB
- */
-const getStoreById = async (storeId) => {
+    const [rows] = await connection.query(
+        `SELECT * FROM user_stores WHERE user_id = ? AND store_id = ?`,
+        [userId, storeId]
+    );
+    return rows.length > 0;
+};
+
+/** ✅ Find Existing by Email or Phone */
+const findExistingByEmailOrPhone = async (connection, email, phone) => {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [existing] = await connection.query(
+        `SELECT id FROM users WHERE email = ? OR phone = ?`,
+        [email, phone]
+    );
+    return existing;
+};
+
+/** ✅ Resolve User Store (for login) */
+const resolveUserStore = async (user, domain) => {
     const connection = await pool.getConnection();
     try {
-        await connection.query(`USE ${process.env.STORE_DB_NAME}`);
+        // Switch to AUTH DB for user_stores
+        await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
 
-        const [stores] = await connection.query(`
-            SELECT id, store_name, store_prefix, store_suffix
-            FROM stores
-            WHERE id = ?
-        `, [storeId]);
+        const [userStores] = await connection.query(`
+            SELECT us.store_id, s.store_name, s.domain_name
+            FROM ${process.env.AUTH_DB_NAME}.user_stores us
+            JOIN ${process.env.STORE_DB_NAME}.stores s
+            ON us.store_id = s.id
+            WHERE us.user_id = ? AND s.is_deleted = FALSE
+        `, [user.id]);
 
-        return stores.length > 0 ? stores[0] : null;
+        // Handle domain matching if provided
+        let store = null;
+
+        if (domain) {
+            store = userStores.find((s) => s.domain_name.toLowerCase() === domain.toLowerCase());
+        }
+
+        return { store, stores: userStores };
     } catch (error) {
-        console.error("❌ Error retrieving store details:", error);
+        console.error("❌ resolveUserStore Error:", error);
         throw error;
     } finally {
         connection.release();
     }
 };
 
+
 module.exports = {
-    createUser,
-    generateUserCode,
-    checkStoreExists,
-    validateUserCreation,
+    validateRequiredFields,
+    registerUser,
+    registerCustomer,
+    loginCustomerByDomain,
     findUserByEmail,
     findUserById,
     isOwner,
-    getStoreById
+    resolveUserStore
 };
