@@ -93,6 +93,129 @@ CREATE TABLE stores (
 CREATE DATABASE pm2_bubbles_ecomm_product_db;
 USE pm2_bubbles_ecomm_product_db;
 
+CREATE TABLE vendors (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  contact_info VARCHAR(500),
+  status ENUM('pending', 'approved', 'rejected', 'deleted') DEFAULT 'pending';
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE vendor_approvals (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  vendor_id INT NOT NULL,
+  action ENUM('approved', 'rejected') NOT NULL,
+  action_by INT NOT NULL,
+  reason TEXT,
+  action_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (vendor_id) REFERENCES vendors(id)
+);
+
+CREATE TABLE categories (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  store_id INT NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  parent_id INT DEFAULT NULL,
+  slug VARCHAR(255) UNIQUE,
+  description TEXT,
+  image VARCHAR(500),
+  status ENUM('active', 'inactive', 'deleted') DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE product_variants (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  sku VARCHAR(100) UNIQUE NOT NULL,
+  price DECIMAL(10, 2) NOT NULL,
+  online_stock INT DEFAULT 0,
+  offline_stock INT DEFAULT 0,
+  weight DECIMAL(10, 2) DEFAULT 0,
+  status ENUM('active', 'inactive', 'deleted') DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id)
+);
+
+CREATE TABLE product_attributes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  attribute_name VARCHAR(255) NOT NULL,
+  attribute_value VARCHAR(255) NOT NULL,
+  unit VARCHAR(50),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id)
+);
+
+CREATE TABLE product_media (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  type ENUM('image', 'video') DEFAULT 'image',
+  is_primary BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id)
+);
+
+
+CREATE TABLE product_inventory (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  variant_id INT NOT NULL,
+  store_type ENUM('online', 'offline') DEFAULT 'online',
+  stock_in INT DEFAULT 0,
+  stock_out INT DEFAULT 0,
+  current_stock INT DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id),
+  FOREIGN KEY (variant_id) REFERENCES product_variants(id)
+);
+
+
+CREATE TABLE product_history (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  action ENUM('created', 'updated', 'deleted') NOT NULL,
+  changed_by INT NOT NULL, -- user_id
+  changes JSON,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id)
+);
+
+ALTER TABLE product_history ADD COLUMN version INT DEFAULT 1;
+
+
+CREATE TABLE product_reviews (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  user_id INT NOT NULL,
+  rating INT CHECK (rating BETWEEN 1 AND 5),
+  comment TEXT,
+  status ENUM('pending', 'approved', 'rejected') DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id),
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE products (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  store_id INT NOT NULL,
+  vendor_id INT NULL,
+  category_id INT NOT NULL,
+  name VARCHAR(255),
+  slug VARCHAR(255) UNIQUE,
+  description TEXT,
+  status ENUM('draft', 'published', 'archived') DEFAULT 'draft',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+
 CREATE DATABASE pm2_bubbles_ecomm_cart_db;
 USE pm2_bubbles_ecomm_cart_db;
 
