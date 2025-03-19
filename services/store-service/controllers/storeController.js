@@ -2,7 +2,6 @@ const pool = require("../../../database/db-config");
 const { formatResponse, handleDatabaseError, handleValidationError } = require("../../../shared/middlewares/responseFormatter");
 
 const storeController = {
-
     /**
      * ✅ Create a new store (Requires store_prefix)
      */
@@ -37,17 +36,36 @@ const storeController = {
             connection = await pool.getConnection();
             await connection.beginTransaction();
 
+            // ✅ Check if the owner has reached MAX_STORES_PER_OWNER
+            const [ownedStores] = await connection.query(`
+                SELECT COUNT(*) AS count
+                FROM user_stores
+                WHERE user_id = ?
+            `, [userId]);
+
+            if (ownedStores[0].count >= parseInt(process.env.MAX_STORES_PER_OWNER)) {
+                await connection.rollback();
+                return res.status(400).json(formatResponse("error", "Maximum number of stores reached for this owner."));
+            }
+
             // ✅ Switch to STORE DB and check for duplicates
             await connection.query(`USE ${process.env.STORE_DB_NAME}`);
 
             const [existing] = await connection.query(`
-                SELECT id FROM stores 
-                WHERE email = ? OR phone = ? OR domain_name = ?`,
-                [email, phone, domain_name]
-            );
+                SELECT email, phone, domain_name FROM stores 
+                WHERE email = ? OR phone = ? OR domain_name = ?
+            `, [email, phone, domain_name]);
 
             if (existing.length > 0) {
-                throw new Error("Store already exists with this email, phone, or domain");
+                let duplicateFields = [];
+                existing.forEach(store => {
+                    if (store.email === email) duplicateFields.push("Email");
+                    if (store.phone === phone) duplicateFields.push("Phone");
+                    if (store.domain_name === domain_name) duplicateFields.push("Domain Name");
+                });
+
+                await connection.rollback();
+                return res.status(400).json(formatResponse("error", `Store already exists with the same ${duplicateFields.join(", ")}.`));
             }
 
             // ✅ Insert store
@@ -56,18 +74,17 @@ const storeController = {
                     uuid, store_name, email, phone, domain_name, location, address, store_prefix, store_suffix
                 ) VALUES (
                     UUID(), ?, ?, ?, ?, ?, ?, ?, ?
-                )`,
-                [
-                    store_name,
-                    email,
-                    phone,
-                    domain_name,
-                    location || null,
-                    address || null,
-                    store_prefix,
-                    store_suffix || null
-                ]
-            );
+                )
+            `, [
+                store_name,
+                email,
+                phone,
+                domain_name,
+                location || null,
+                address || null,
+                store_prefix,
+                store_suffix || null
+            ]);
 
             const storeId = storeResult.insertId;
             console.log(`🟢 Store created with ID: ${storeId}`);
@@ -76,21 +93,20 @@ const storeController = {
             await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
 
             const [roleRows] = await connection.query(`
-                SELECT id FROM roles WHERE name = ?`,
-                ['owner']
-            );
+                SELECT id FROM roles WHERE name = ?
+            `, ['owner']);
 
             if (!roleRows.length) {
-                throw new Error("Owner role not found in roles table");
+                await connection.rollback();
+                return res.status(400).json(formatResponse("error", "Owner role not found in roles table"));
             }
 
             const roleId = roleRows[0].id;
 
             await connection.query(`
                 INSERT INTO user_stores (user_id, store_id, role_id)
-                VALUES (?, ?, ?)`,
-                [userId, storeId, roleId]
-            );
+                VALUES (?, ?, ?)
+            `, [userId, storeId, roleId]);
 
             console.log(`✅ user_stores updated: user_id = ${userId}, store_id = ${storeId}, role_id = ${roleId}`);
 
@@ -123,9 +139,8 @@ const storeController = {
             const [stores] = await connection.query(`
                 SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
                 FROM stores
-                WHERE id = ? AND is_deleted = FALSE`,
-                [storeId]
-            );
+                WHERE id = ? AND is_deleted = FALSE
+            `, [storeId]);
 
             if (!stores.length) {
                 return res.status(404).json(formatResponse("error", "Store not found"));
@@ -144,7 +159,7 @@ const storeController = {
      * ✅ Get store by Domain name (Public)
      */
     getStoreByDomain: async (req, res) => {
-        const domain = req.query.domain;
+        const domain = req.query.domain?.toLowerCase().trim();
 
         if (!domain) {
             return res.status(400).json(formatResponse("error", "Domain is required"));
@@ -158,9 +173,8 @@ const storeController = {
             const [stores] = await connection.query(`
                 SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
                 FROM stores
-                WHERE domain_name = ? AND is_deleted = FALSE`,
-                [domain]
-            );
+                WHERE domain_name = ? AND is_deleted = FALSE
+            `, [domain]);
 
             if (!stores.length) {
                 return res.status(404).json(formatResponse("error", "Store not found for the given domain"));
@@ -187,18 +201,16 @@ const storeController = {
             await connection.query(`USE ${process.env.STORE_DB_NAME}`);
 
             const [store] = await connection.query(`
-                SELECT id FROM stores WHERE id = ? AND is_deleted = FALSE`,
-                [storeId]
-            );
+                SELECT id FROM stores WHERE id = ? AND is_deleted = FALSE
+            `, [storeId]);
 
             if (!store.length) {
                 return res.status(404).json(formatResponse("error", "Store not found"));
             }
 
             await connection.query(`
-                UPDATE stores SET is_deleted = TRUE WHERE id = ?`,
-                [storeId]
-            );
+                UPDATE stores SET is_deleted = TRUE WHERE id = ?
+            `, [storeId]);
 
             return res.status(200).json(formatResponse("success", "Store deleted successfully"));
         } catch (error) {
@@ -208,7 +220,6 @@ const storeController = {
             if (connection) connection.release();
         }
     }
-
 };
 
 module.exports = storeController;
