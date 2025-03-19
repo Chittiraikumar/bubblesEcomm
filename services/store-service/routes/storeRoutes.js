@@ -13,29 +13,46 @@ const rateLimit = require("express-rate-limit");
 const router = express.Router();
 
 /**
- * ✅ Rate Limiter for Sensitive Routes
- * Limits create store attempts per IP
+ * ✅ Rate Limiters for Sensitive Routes
  */
 const createStoreLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes window
-    max: 10, // limit each IP to 10 requests per windowMs
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 10,
     message: {
         status: "error",
         message: "Too many store creation attempts from this IP. Please try again later."
     }
 });
 
+const getStoreByIdLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    message: {
+        status: "error",
+        message: "Too many requests to fetch store data. Please slow down."
+    }
+});
+
+const deleteStoreLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000, // 1 hour
+    max: 20,
+    message: {
+        status: "error",
+        message: "Too many delete requests from this IP. Please try again later."
+    }
+});
+
 /**
  * ✅ Public Route (no token needed)
- * Example: store service called by other services/middleware
  */
 router.get("/get-by-domain", getStoreByDomain);
 
 /**
- * ✅ Protected Routes with Token & Permission Validation
+ * ✅ Protected Routes with Token & Permission Validation + Rate Limiters
  */
 router.get(
     "/:id",
+    getStoreByIdLimiter,
     verifyToken,
     verifyPermission("stores", "view"),
     getStoreById
@@ -43,7 +60,7 @@ router.get(
 
 router.post(
     "/create",
-    createStoreLimiter,                           // ✅ Rate limiter added here
+    createStoreLimiter,
     verifyToken,
     verifyPermission("stores", "create"),
     createStore
@@ -51,6 +68,7 @@ router.post(
 
 router.delete(
     "/:id",
+    deleteStoreLimiter,
     verifyToken,
     verifyPermission("stores", "delete"),
     deleteStore
