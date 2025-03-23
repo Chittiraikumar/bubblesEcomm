@@ -5,7 +5,7 @@ const { verifyToken } = require("../../../shared/middlewares/authMiddleware"); /
 const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
 
 // ✅ Public Vendor Registration
-router.post("/", vendorController.createVendor);
+router.post("/", verifyToken, verifyPermission("vendors", "create"), vendorController.createVendor);
 
 // ✅ Vendor Approval Workflow (Admin only)
 router.post("/:id/approve", verifyToken, verifyPermission("vendors", "approve"), vendorController.approveVendor);

@@ -59,92 +59,54 @@ const authController = {
         }
     },
 
-    /** ✅ Login */
-    login : async (req, res) => {
-        const { email, password } = req.body;
-        let connection;
-    
-        try {
-            const user = await userModel.findUserByEmail(email);
-    
-            if (!user || !(await bcrypt.compare(password, user.password))) {
-                return res.status(401).json(formatResponse("error", "Invalid credentials"));
-            }
-    
-            connection = await pool.getConnection();
-    
-            // ✅ Owner Login
-            if (user.role.toLowerCase() === 'owner') {
-                const [ownerStores] = await connection.query(`
-                    SELECT us.store_id, s.store_name, s.domain_name
-                    FROM user_stores us
-                    JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
-                    WHERE us.user_id = ?
-                `, [user.id]);
-    
-                if (!ownerStores.length) {
-                    connection.release();
-                    return res.status(404).json(formatResponse("error", "No stores assigned to this owner."));
-                }
-    
+/** ✅ Login */
+login: async (req, res) => {
+    const { email, password } = req.body;
+    let connection;
+
+    try {
+        const user = await userModel.findUserByEmail(email);
+
+        if (!user || !(await bcrypt.compare(password, user.password))) {
+            return res.status(401).json(formatResponse("error", "Invalid credentials"));
+        }
+
+        connection = await pool.getConnection();
+
+        // ✅ Owner Login
+        if (user.role.toLowerCase() === 'owner') {
+            const [ownerStores] = await connection.query(`
+                SELECT us.store_id, s.store_name, s.domain_name
+                FROM user_stores us
+                JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
+                WHERE us.user_id = ?
+            `, [user.id]);
+
+            let store = null; // Default to null if no store is assigned
+            let storeId = null;
+
+            if (ownerStores.length > 0) {
                 const domain = req.headers.host?.toLowerCase();
-                let store = ownerStores[0];
-    
+
+                // Default to first store
+                store = ownerStores[0];
+
+                // If domain matches a store, pick it
                 if (domain) {
                     const matchedStore = ownerStores.find(s => s.domain_name.toLowerCase() === domain);
                     if (matchedStore) {
                         store = matchedStore;
                     }
                 }
-    
-                const { accessToken, refreshToken } = await generateTokens(user.id, user.role, store.store_id);
-    
-                connection.release();
-    
-                return res.status(200).json(formatResponse("success", "Owner login successful", {
-                    accessToken,
-                    refreshToken,
-                    user: {
-                        id: user.id,
-                        name: user.name,
-                        email: user.email,
-                        role: user.role
-                    },
-                    store
-                }));
+
+                storeId = store.store_id;
             }
-    
-            // ✅ Non-Owner Login (Admin, Manager, Employee, Customer)
-            const [userStores] = await connection.query(`
-                SELECT us.store_id, s.store_name, s.domain_name
-                FROM user_stores us
-                JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
-                WHERE us.user_id = ?
-            `, [user.id]);
-    
-            if (!userStores.length) {
-                connection.release();
-                return res.status(403).json(formatResponse("error", "User is not assigned to any store"));
-            }
-    
-            const domain = req.headers.host?.toLowerCase();
-            let store = userStores[0];
-    
-            if (domain) {
-                const matchedStore = userStores.find(s => s.domain_name.toLowerCase() === domain);
-                if (matchedStore) {
-                    store = matchedStore;
-                } else {
-                    connection.release();
-                    return res.status(404).json(formatResponse("error", "Store not found for the given domain"));
-                }
-            }
-    
-            const { accessToken, refreshToken } = await generateTokens(user.id, user.role, store.store_id);
-    
+
+            const { accessToken, refreshToken } = await generateTokens(user.id, user.role, storeId);
+
             connection.release();
-    
-            return res.status(200).json(formatResponse("success", "Login successful", {
+
+            return res.status(200).json(formatResponse("success", "Owner login successful", {
                 accessToken,
                 refreshToken,
                 user: {
@@ -153,15 +115,59 @@ const authController = {
                     email: user.email,
                     role: user.role
                 },
-                store
+                store // null if no stores exist yet
             }));
-    
-        } catch (error) {
-            if (connection) connection.release();
-            console.error("❌ Login Error:", error);
-            return res.status(500).json(handleDatabaseError(error));
         }
-    },
+
+        // ✅ Non-Owner Login (Admin, Manager, Employee, Customer)
+        const [userStores] = await connection.query(`
+            SELECT us.store_id, s.store_name, s.domain_name
+            FROM user_stores us
+            JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
+            WHERE us.user_id = ?
+        `, [user.id]);
+
+        if (!userStores.length) {
+            connection.release();
+            return res.status(403).json(formatResponse("error", "User is not assigned to any store"));
+        }
+
+        const domain = req.headers.host?.toLowerCase();
+        let store = userStores[0];
+
+        if (domain) {
+            const matchedStore = userStores.find(s => s.domain_name.toLowerCase() === domain);
+            if (matchedStore) {
+                store = matchedStore;
+            } else {
+                connection.release();
+                return res.status(404).json(formatResponse("error", "Store not found for the given domain"));
+            }
+        }
+
+        const { accessToken, refreshToken } = await generateTokens(user.id, user.role, store.store_id);
+
+        connection.release();
+
+        return res.status(200).json(formatResponse("success", "Login successful", {
+            accessToken,
+            refreshToken,
+            user: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: user.role
+            },
+            store
+        }));
+
+    } catch (error) {
+        if (connection) connection.release();
+        console.error("❌ Login Error:", error);
+        return res.status(500).json(handleDatabaseError(error));
+    }
+},
+
     
 
     /** ✅ Logout */

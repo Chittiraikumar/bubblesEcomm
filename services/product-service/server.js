@@ -13,7 +13,6 @@ const mediaRoutes = require("./routes/mediaRoutes");
 const inventoryRoutes = require("./routes/inventoryRoutes");
 const historyRoutes = require("./routes/historyRoutes");
 const reviewRoutes = require("./routes/reviewRoutes");
-const productRoutes = require("./routes/productRoutes");
 
 
 dotenv.config();
@@ -50,7 +49,6 @@ app.use("/uploads", express.static("uploads"));
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/history", historyRoutes);
 app.use("/api/reviews", reviewRoutes);
-app.use("/api/products", productRoutes);
 
 
 app.use((req, res) => {

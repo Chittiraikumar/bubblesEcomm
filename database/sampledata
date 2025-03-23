@@ -24,7 +24,14 @@ INSERT INTO permissions (feature, action) VALUES
 ('cart', 'create'),
 ('cart', 'edit'),
 ('cart', 'delete'),
-('cart', 'view');
+('cart', 'view'),
+
+('vendors', 'approve'),
+('vendors', 'reject'),
+('vendors', 'create'),
+('vendors', 'edit'),
+('vendors', 'delete'),
+('vendors', 'view');
 
 
 
@@ -38,8 +45,9 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM roles r
 JOIN permissions p ON 
-    ( (p.feature = 'stores' AND p.action IN ('view', 'edit')) OR
-      (p.feature = 'products' AND p.action IN ('create', 'view', 'edit', 'delete')) )
+    ( (p.feature = 'stores' AND p.action IN ('create', 'view', 'edit', 'delete')) OR
+      (p.feature = 'products' AND p.action IN ('create', 'view', 'edit', 'delete')) OR
+      (p.feature = 'vendors' AND p.action IN ('create', 'view', 'edit', 'delete', 'approve', 'reject')) )
 WHERE r.name = 'admin';
 
 

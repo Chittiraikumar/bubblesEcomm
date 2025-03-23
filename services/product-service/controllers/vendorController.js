@@ -11,7 +11,7 @@ const vendorController = {
       res.status(500).json({ status: "error", message: "Internal Server Error" });
     }
   },
-
+  
   getAllVendors: async (req, res) => {
     try {
       const vendors = await vendorModel.getAllVendors();
