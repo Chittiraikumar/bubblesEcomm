@@ -1,4 +1,4 @@
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 const bcrypt = require("bcryptjs");
 
 /** ✅ Validate required fields */

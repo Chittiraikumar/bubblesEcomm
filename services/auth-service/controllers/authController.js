@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 const redis = require("../../../shared/config/redisClient");
 const userModel = require("../models/userModel");
 

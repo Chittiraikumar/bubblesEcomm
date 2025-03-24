@@ -1,4 +1,4 @@
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 
 /**
  * ✅ Check if a user has permission for a specific feature and action.

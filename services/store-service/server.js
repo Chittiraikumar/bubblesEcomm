@@ -1,7 +1,7 @@
 const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
-const pool = require("../../database/db-config");               // ✅ Database Connection
+const pool = require("./database/db-config");               // ✅ Database Connection
 const storeRoutes = require("./routes/storeRoutes");
 const { formatResponse } = require("../../shared/middlewares/responseFormatter");
 const errorHandler = require("../../shared/middlewares/errorHandler");         // ✅ Global Error Handler

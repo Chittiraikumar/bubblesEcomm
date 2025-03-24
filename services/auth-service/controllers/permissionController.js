@@ -1,6 +1,6 @@
 const formatResponse = require("../../../shared/middlewares/responseFormatter");
 const permissionModel = require("../models/permissionModel");
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 
 const assignPermission = async (req, res) => {
     try {

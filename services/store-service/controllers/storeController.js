@@ -1,4 +1,4 @@
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 const { formatResponse, handleDatabaseError, handleValidationError } = require("../../../shared/middlewares/responseFormatter");
 
 const storeController = {

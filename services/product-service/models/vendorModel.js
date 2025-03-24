@@ -1,7 +1,6 @@
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 
 const vendorModel = {
-  // ✅ Create Vendor (Default to 'pending')
   createVendor: async (data) => {
     const [result] = await pool.query(
       `INSERT INTO vendors (name, contact_info, status) VALUES (?, ?, ?)`,
@@ -22,21 +21,20 @@ const vendorModel = {
 
   updateVendor: async (id, data) => {
     const [result] = await pool.query(
-      `UPDATE vendors SET name = ?, contact_info = ?, status = ? WHERE id = ?`,
-      [data.name, data.contact_info, data.status, id]
+      `UPDATE vendors SET name = ?, contact_info = ? WHERE id = ?`,
+      [data.name, data.contact_info, id]
     );
     return result.affectedRows > 0;
   },
 
-  deleteVendor: async (id) => {
+  deleteVendor: async (id, deletedBy) => {
     const [result] = await pool.query(
-      `UPDATE vendors SET status = 'deleted' WHERE id = ?`,
-      [id]
+      `UPDATE vendors SET status = 'deleted', deleted_by = ?, deleted_at = NOW() WHERE id = ?`,
+      [deletedBy, id]
     );
     return result.affectedRows > 0;
   },
 
-  // ✅ Approve Vendor
   approveVendor: async (id, approvedBy) => {
     const [result] = await pool.query(
       `UPDATE vendors SET status = 'approved' WHERE id = ? AND status = 'pending'`,
@@ -53,7 +51,6 @@ const vendorModel = {
     return true;
   },
 
-  // ✅ Reject Vendor
   rejectVendor: async (id, rejectedBy, reason = "") => {
     const [result] = await pool.query(
       `UPDATE vendors SET status = 'rejected' WHERE id = ? AND status = 'pending'`,

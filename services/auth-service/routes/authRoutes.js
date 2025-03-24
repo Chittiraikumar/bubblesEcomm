@@ -2,7 +2,7 @@ const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const extractDomain = require("../middlewares/extractDomain");
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 const { register, login, getUser, registerCustomerByDomain, loginCustomerByDomain } = require("../controllers/authController");
 const userModel = require("../models/userModel");
 
