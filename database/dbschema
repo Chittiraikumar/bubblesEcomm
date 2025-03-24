@@ -122,14 +122,15 @@ CREATE TABLE vendors (
 -- VENDOR APPROVALS TABLE
 -- ========================================
 CREATE TABLE vendor_approvals (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  vendor_id INT NOT NULL,
-  action ENUM('approved', 'rejected') NOT NULL,
-  action_by INT NOT NULL,
-  reason TEXT,
-  action_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (vendor_id) REFERENCES vendors(id)
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    action ENUM('approved', 'rejected') NOT NULL,
+    action_by INT NOT NULL,
+    reason TEXT,
+    action_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (vendor_id) REFERENCES vendors(id)
 );
+
 
 -- ========================================
 -- CATEGORIES TABLE

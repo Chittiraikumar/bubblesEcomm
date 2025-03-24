@@ -65,7 +65,22 @@ const vendorModel = {
     );
 
     return true;
-  }
+  },
+
+  getVendorApprovalHistory: async (vendorId) => {
+    const [history] = await pool.query(
+      `SELECT va.*, u.name AS action_by_user
+       FROM vendor_approvals va
+       LEFT JOIN users u ON va.action_by = u.id
+       WHERE va.vendor_id = ?
+       ORDER BY va.action_at DESC`,
+      [vendorId]
+    );
+  
+    return history;
+  },
+  
+
 };
 
 module.exports = vendorModel;

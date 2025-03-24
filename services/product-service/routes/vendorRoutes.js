@@ -22,4 +22,6 @@ router.get("/:id", verifyToken, verifyPermission("vendors", "view"), vendorContr
 router.put("/:id", verifyToken, verifyPermission("vendors", "edit"), updateVendorValidation, vendorController.updateVendor);
 router.delete("/:id", verifyToken, verifyPermission("vendors", "delete"), vendorController.deleteVendor);
 
+router.get("/:id/history", verifyToken, verifyPermission("vendors", "view"), vendorController.getVendorApprovalHistory);
+
 module.exports = router;

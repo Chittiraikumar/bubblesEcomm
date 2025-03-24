@@ -86,7 +86,24 @@ const vendorController = {
       console.error("❌ Reject Vendor Error:", error);
       res.status(500).json(formatResponse("error", "Internal Server Error"));
     }
-  }
+  },
+
+  getVendorApprovalHistory: async (req, res) => {
+    try {
+      const id = req.params.id;
+      const history = await vendorModel.getVendorApprovalHistory(id);
+  
+      if (!history || history.length === 0) {
+        return res.status(404).json(formatResponse("error", "No approval/rejection history found"));
+      }
+  
+      res.status(200).json(formatResponse("success", "Vendor approval history fetched successfully", history));
+    } catch (error) {
+      console.error("❌ Get Vendor Approval History Error:", error);
+      res.status(500).json(formatResponse("error", "Internal Server Error"));
+    }
+  },
+  
 };
 
 module.exports = vendorController;
