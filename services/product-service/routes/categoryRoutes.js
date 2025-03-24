@@ -9,11 +9,11 @@ const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
 
 // ✅ CRUD routes for Categories
-router.post("/", verifyToken, verifyPermission("categories", "create"), categoryController.createCategory);
+router.post("/", verifyToken, verifyPermission("products", "create"), categoryController.createCategory);
 router.get("/", categoryController.getAllCategories);
 router.get("/:id", categoryController.getCategoryById);
-router.put("/:id", verifyToken, verifyPermission("categories", "edit"), categoryController.updateCategory);
-router.delete("/:id", verifyToken, verifyPermission("categories", "delete"), categoryController.deleteCategory);
+router.put("/:id", verifyToken, verifyPermission("products", "edit"), categoryController.updateCategory);
+router.delete("/:id", verifyToken, verifyPermission("products", "delete"), categoryController.deleteCategory);
 
 // ✅ Category Tree (Storefront / Admin)
 router.get("/tree", categoryController.getCategoryTree);
@@ -22,7 +22,7 @@ router.get("/tree", categoryController.getCategoryTree);
 router.get(
     "/export",
     verifyToken,
-    verifyPermission("categories", "export"),
+    verifyPermission("products", "export"),
     categoryController.exportCategories
   );
   
@@ -30,7 +30,7 @@ router.get(
   router.post(
     "/import",
     verifyToken,
-    verifyPermission("categories", "import"),
+    verifyPermission("products", "import"),
     upload.single("file"),
     categoryController.importCategories
   );
