@@ -10,64 +10,73 @@ const productController = {
   // ✅ Create Product (Full)
   createProduct: async (req, res) => {
     try {
-      const { product, variants, attributes, media } = req.body;
-      const userId = req.user.id;
+        const { product, variants, attributes, media } = req.body;
+        const userId = req.user.id;
+        const storeId = req.user.store_id; // Fetch store ID from auth token
 
-      // Create product in DB
-      const newProduct = await productModel.createProduct(product);
-      const productId = newProduct.productId;
-
-      // Create Variants
-      if (variants && variants.length > 0) {
-        for (const variant of variants) {
-          variant.product_id = productId;
-          await variantModel.createVariant(variant);
+        if (!storeId) {
+            return res.status(403).json({ status: "error", message: "Store not associated with user" });
         }
-      }
 
-      // Create Attributes
-      if (attributes && attributes.length > 0) {
-        for (const attribute of attributes) {
-          attribute.product_id = productId;
-          await attributeModel.createAttribute(attribute);
+        // Attach store ID to product
+        product.store_id = storeId;
+
+        // Create product in DB
+        const newProduct = await productModel.createProduct(product);
+        const productId = newProduct.productId;
+
+        // Create Variants
+        if (variants && variants.length > 0) {
+            for (const variant of variants) {
+                variant.product_id = productId;
+                await variantModel.createVariant(variant);
+            }
         }
-      }
 
-      // Create Media
-      if (media && media.length > 0) {
-        for (const mediaItem of media) {
-          mediaItem.product_id = productId;
-          await mediaModel.createMedia(mediaItem);
+        // Create Attributes
+        if (attributes && attributes.length > 0) {
+            for (const attribute of attributes) {
+                attribute.product_id = productId;
+                await attributeModel.createAttribute(attribute);
+            }
         }
-      }
 
-      // Log history
-      await historyModel.logHistory({
-        product_id: productId,
-        action: "created",
-        changed_by: userId,
-        changes: { product, variants, attributes, media }
-      });
-
-      // Index to ElasticSearch
-      await esClient.index({
-        index: "products",
-        id: productId.toString(),
-        body: {
-          name: product.name,
-          description: product.description,
-          price: variants && variants.length ? variants[0].price : 0,
-          status: product.status,
-          rating: 0 // default rating, update with reviews if available
+        // Create Media
+        if (media && media.length > 0) {
+            for (const mediaItem of media) {
+                mediaItem.product_id = productId;
+                await mediaModel.createMedia(mediaItem);
+            }
         }
-      });
 
-      res.status(201).json({ status: "success", message: "Product created", data: { productId } });
+        // Log history
+        await historyModel.logHistory({
+            product_id: productId,
+            action: "created",
+            changed_by: userId,
+            changes: { product, variants, attributes, media }
+        });
+
+        // Index to ElasticSearch
+        await esClient.index({
+            index: "products",
+            id: productId.toString(),
+            body: {
+                name: product.name,
+                description: product.description,
+                price: variants && variants.length ? variants[0].price : 0,
+                status: product.status,
+                rating: 0 // default rating, update with reviews if available
+            }
+        });
+
+        res.status(201).json({ status: "success", message: "Product created", data: { productId } });
     } catch (error) {
-      console.error("❌ Create Product Error:", error);
-      res.status(500).json({ status: "error", message: "Internal Server Error" });
+        console.error("❌ Create Product Error:", error);
+        res.status(500).json({ status: "error", message: "Internal Server Error" });
     }
-  },
+},
+
 
   // ✅ Get Product by ID (Full Details)
   getProductById: async (req, res) => {

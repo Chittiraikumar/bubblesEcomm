@@ -1,4 +1,4 @@
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 
 const historyModel = {
   // ✅ Log History Entry

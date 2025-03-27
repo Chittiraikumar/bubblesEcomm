@@ -1,4 +1,4 @@
-const pool = require("../../../database/db-config");
+const pool = require("../database/db-config");
 
 const productModel = {
   // ✅ Create Product
@@ -48,6 +48,15 @@ const productModel = {
     const [result] = await pool.query(`DELETE FROM products WHERE id = ?`, [id]);
     return result.affectedRows > 0;
   },
+
+  getProductByUUID: async (uuid) => {
+    const [rows] = await pool.query(
+      `SELECT * FROM products WHERE uuid = ? AND is_deleted = FALSE`, 
+      [uuid]
+    );
+    return rows[0] || null;
+  },
+  
 
   // ✅ Get All Products (Pagination + Search + Filter)
   getProducts: async ({ storeId, search, categoryId, status, priceMin, priceMax, ratingMin, page = 1, limit = 10 }) => {

@@ -1,4 +1,4 @@
-const pool = require("../../database/db-config");
+const pool = require("../../services/auth-service/database/db-config");
 const { formatResponse } = require("./responseFormatter");
 
 const verifyPermission = (feature, action) => {
