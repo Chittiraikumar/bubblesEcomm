@@ -12,7 +12,7 @@ const productController = {
     try {
         const { product, variants, attributes, media } = req.body;
         const userId = req.user.id;
-        const storeId = req.user.store_id; // Fetch store ID from auth token
+        const storeId = req.user.storeId; // Fetch store ID from auth token
 
         if (!storeId) {
             return res.status(403).json({ status: "error", message: "Store not associated with user" });
@@ -66,7 +66,7 @@ const productController = {
                 description: product.description,
                 price: variants && variants.length ? variants[0].price : 0,
                 status: product.status,
-                rating: 0 // default rating, update with reviews if available
+                rating: 0
             }
         });
 
@@ -75,8 +75,7 @@ const productController = {
         console.error("❌ Create Product Error:", error);
         res.status(500).json({ status: "error", message: "Internal Server Error" });
     }
-},
-
+  },
 
   // ✅ Get Product by ID (Full Details)
   getProductById: async (req, res) => {
