@@ -2,22 +2,22 @@ const pool = require("../database/db-config");
 
 const productModel = {
   // ✅ Create Product
-  createProduct: async (data) => {
+  createProduct: async (store_id, data) => { // Accept store_id separately
     const [result] = await pool.query(
-      `INSERT INTO products (store_id, vendor_id, category_id, name, slug, description, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        data.store_id,
-        data.vendor_id || null,
-        data.category_id,
-        data.name,
-        data.slug,
-        data.description || '',
-        data.status || 'draft'
-      ]
+        `INSERT INTO products (store_id, vendor_id, category_id, name, slug, description, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+            store_id,  // Use store_id from the function parameter instead of `data.store_id`
+            data.vendor_id || null,
+            data.category_id,
+            data.name,
+            data.slug,
+            data.description || '',
+            data.status || 'draft'
+        ]
     );
     return { productId: result.insertId };
-  },
+},
 
   // ✅ Update Product
   updateProduct: async (id, data) => {
