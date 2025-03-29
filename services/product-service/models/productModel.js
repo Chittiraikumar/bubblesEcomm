@@ -1,24 +1,40 @@
 const pool = require("../database/db-config");
 
 const productModel = {
-  // ✅ Create Product
-  createProduct: async (store_id, data) => { // Accept store_id separately
-    const [result] = await pool.query(
-        `INSERT INTO products (store_id, vendor_id, category_id, name, slug, description, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-            store_id,  // Use store_id from the function parameter instead of `data.store_id`
-            data.vendor_id || null,
-            data.category_id,
-            data.name,
-            data.slug,
-            data.description || '',
-            data.status || 'draft'
-        ]
+ // ✅ Create Product
+ createProduct: async (store_id, data) => {
+  try {
+    const { slug, sku } = data;
+    const [existingProduct] = await pool.query(
+      `SELECT * FROM products WHERE slug = ?`, [slug]
     );
-    return { productId: result.insertId };
-},
+    if (existingProduct.length > 0) {
+      const error = new Error(`Product with slug '${slug}' already exists.`);
+      error.statusCode = 409;
+      throw error;
+    }
 
+    const [existingVariant] = await pool.query(
+      `SELECT * FROM product_variants WHERE sku = ?`, [sku]
+    );
+    if (existingVariant.length > 0) {
+      const error = new Error(`Variant with SKU '${sku}' already exists.`);
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const [result] = await pool.query(
+      `INSERT INTO products (store_id, vendor_id, category_id, name, slug, description, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [store_id, data.vendor_id || null, data.category_id, data.name, slug, data.description || '', data.status || 'draft']
+    );
+
+    return { productId: result.insertId };
+  } catch (error) {
+    console.error(`❌ Create Product Error: ${error.message}`);
+    throw error;
+  }
+},
   // ✅ Update Product
   updateProduct: async (id, data) => {
     const [result] = await pool.query(

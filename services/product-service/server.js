@@ -3,6 +3,7 @@ const dotenv = require("dotenv");
 const cors = require("cors");
 const morgan = require("morgan");
 const rateLimit = require("express-rate-limit");
+const errorHandler = require("../../shared/middlewares/errorHandler");
 
 const productRoutes = require("./routes/productRoutes");
 const vendorRoutes = require("./routes/vendorRoutes");
@@ -59,6 +60,9 @@ app.use((err, req, res, next) => {
   console.error("❌ Global Error:", err);
   res.status(500).json({ status: "error", message: "Internal server error" });
 });
+
+app.use(errorHandler);
+
 
 const PORT = process.env.PORT || 5003;
 app.listen(PORT, () => console.log(`🚀 Product Service running on port ${PORT}`));
