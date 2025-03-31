@@ -1,4 +1,3 @@
-
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
@@ -6,33 +5,45 @@ const upload = multer({ dest: "uploads/" });
 const productController = require("../controllers/productController");
 const productBulkController = require("../controllers/productBulkController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
-const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
+const {
+  verifyPermission,
+} = require("../../../shared/middlewares/verifyPermission");
 
-
-
-//router.get("/uuid/:uuid", verifyToken, verifyPermission("products", "view"), productController.getProductByUUID);
-router.post("/", verifyToken, verifyPermission("products", "create"), productController.createProduct);
+// ✅ Product Routes (UUID-based)
+router.post(
+  "/",
+  verifyToken,
+  verifyPermission("products", "create"),
+  productController.createProduct
+);
 router.get("/", productController.getAllProducts);
-router.get("/:id", productController.getProductById);
-router.put("/:id", verifyToken, verifyPermission("products", "edit"), productController.updateProduct);
-router.delete("/:id", verifyToken, verifyPermission("products", "delete"), productController.deleteProduct);
-
-
+router.get("/:uuid", productController.getProductByUUID);
+router.put(
+  "/:uuid",
+  verifyToken,
+  verifyPermission("products", "edit"),
+  productController.updateProduct
+);
+router.delete(
+  "/:uuid",
+  verifyToken,
+  verifyPermission("products", "delete"),
+  productController.deleteProduct
+);
 
 router.get(
-    "/export",
-    verifyToken,
-    verifyPermission("products", "export"),
-    productBulkController.exportProducts
-  );
-  
-  router.post(
-    "/import",
-    verifyToken,
-    verifyPermission("products", "import"),
-    upload.single("file"),
-    productBulkController.importProductsCSV
-  );
-  
+  "/export",
+  verifyToken,
+  verifyPermission("products", "export"),
+  productBulkController.exportProducts
+);
+
+router.post(
+  "/import",
+  verifyToken,
+  verifyPermission("products", "import"),
+  upload.single("file"),
+  productBulkController.importProductsCSV
+);
 
 module.exports = router;

@@ -2,12 +2,12 @@ const pool = require("../database/db-config");
 
 const categoryModel = {
   // ✅ Create Category
-  createCategory: async (data) => {
+  createCategory: async (data, storeId) => {
     const [result] = await pool.query(
       `INSERT INTO categories (store_id, name, parent_id, slug, description, image, status)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        data.store_id,
+      [ 
+        storeId,
         data.name,
         data.parent_id || null,
         data.slug,

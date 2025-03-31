@@ -9,7 +9,9 @@ const categoryController = {
   createCategory: async (req, res) => {
     try {
       const data = req.body;
-      const category = await categoryModel.createCategory(data);
+      const { storeId} = req.user;
+      console.log("Store ID fetch:", storeId);
+      const category = await categoryModel.createCategory(data, storeId);
 
       // Invalidate cache
       await redisClient.del(`category_tree_store_${data.store_id}`);

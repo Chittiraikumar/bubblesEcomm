@@ -9,20 +9,23 @@ const mediaModel = {
       [
         data.product_id,
         data.url,
-        data.type || 'image',
-        data.is_primary || false
+        data.type || "image",
+        data.is_primary || false,
       ]
     );
     return { mediaId: result.insertId };
   },
-
-  // ✅ Get Media by Product ID
-  getMediaByProductId: async (productId) => {
-    const [media] = await pool.query(
-      `SELECT * FROM product_media WHERE product_id = ?`,
-      [productId]
-    );
-    return media;
+  getMediaByURL: async (mediaUrl) => {
+    try {
+      const [rows] = await pool.query(
+        "SELECT * FROM product_media WHERE url = ?",
+        [mediaUrl]
+      );
+      return rows.length ? rows[0] : null;
+    } catch (error) {
+      console.error("❌ Error fetching media:", error);
+      throw error;
+    }
   },
 
   // ✅ Get Media by ID
@@ -36,18 +39,32 @@ const mediaModel = {
 
   // ✅ Update Media
   updateMedia: async (id, data) => {
+    try {
+      const [result] = await pool.query(
+        `UPDATE product_media SET url = ?, type = ?, is_primary = ? WHERE id = ?`,
+        [data.url, data.type || "image", data.is_primary || false, id]
+      );
+      return result.affectedRows > 0;
+    } catch (error) {
+      console.error("❌ Error updating media:", error);
+      throw new Error("Failed to update media.");
+    }
+  },
+
+  // Ensure this function exists
+  deleteAllMediaByProductId: async (productId) => {
     const [result] = await pool.query(
-      `UPDATE product_media
-       SET url = ?, type = ?, is_primary = ?
-       WHERE id = ?`,
-      [
-        data.url,
-        data.type || 'image',
-        data.is_primary || false,
-        id
-      ]
+      `UPDATE product_media SET status = 'deleted' WHERE product_id = ?`,
+      [productId]
     );
-    return result.affectedRows > 0;
+    return result.affectedRows;
+  },
+  getMediaByProductId: async (productId) => {
+    const [media] = await pool.query(
+      `SELECT * FROM product_media WHERE product_id = ? AND status != 'deleted'`,
+      [productId]
+    );
+    return media;
   },
 
   // ✅ Delete Media
@@ -57,7 +74,7 @@ const mediaModel = {
       [id]
     );
     return result.affectedRows > 0;
-  }
+  },
 };
 
 module.exports = mediaModel;

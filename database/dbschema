@@ -144,6 +144,7 @@ CREATE TABLE categories (
   description TEXT,
   image VARCHAR(500),
   status ENUM('active', 'inactive', 'deleted') DEFAULT 'active',
+  is_deleted BOOLEAN DEFAULT FALSE;
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
@@ -153,6 +154,7 @@ CREATE TABLE categories (
 -- ========================================
 CREATE TABLE products (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  uuid VARCHAR(36) UNIQUE NOT NULL,
   store_id INT NOT NULL,
   vendor_id INT NULL,
   category_id INT NOT NULL,
@@ -190,6 +192,7 @@ CREATE TABLE product_attributes (
   attribute_name VARCHAR(255) NOT NULL,
   attribute_value VARCHAR(255) NOT NULL,
   unit VARCHAR(50),
+  status ENUM('active', 'deleted') DEFAULT 'active',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (product_id) REFERENCES products(id)
@@ -204,6 +207,7 @@ CREATE TABLE product_media (
   url VARCHAR(500) NOT NULL,
   type ENUM('image', 'video') DEFAULT 'image',
   is_primary BOOLEAN DEFAULT FALSE,
+  status ENUM('active', 'deleted') DEFAULT 'active',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (product_id) REFERENCES products(id)
