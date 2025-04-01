@@ -56,6 +56,16 @@ const productModel = {
         };
       }
 
+      // ✅ 1️⃣ Fetch Existing Product
+      const [[existingProduct]] = await pool.query(
+        "SELECT * FROM products WHERE uuid = ? AND store_id = ?",
+        [uuid, store_id]
+      );
+      if (!existingProduct) {
+        return { status: "error", code: 404, message: "Product not found" };
+      }
+
+      // ✅ 2️⃣ Extract Allowed Updates
       const {
         product = {},
         variants = [],
@@ -63,44 +73,39 @@ const productModel = {
         media = [],
       } = updateFields;
 
-      // 🔍 1️⃣ Fetch existing product
-      const [rows] = await pool.query(
-        "SELECT * FROM products WHERE uuid = ? AND store_id = ?",
-        [uuid, store_id]
-      );
-      const existingProduct = rows[0];
-      if (!existingProduct) {
-        return { status: "error", code: 404, message: "Product not found" };
-      }
-
-      // 🚀 2️⃣ Prepare product update fields dynamically
       const allowedUpdates = {};
-      if (product.name !== undefined) allowedUpdates.name = product.name;
-      if (product.description !== undefined)
-        allowedUpdates.description = product.description;
-      if (product.price !== undefined) allowedUpdates.price = product.price;
-      if (product.category_id !== undefined)
-        allowedUpdates.category_id = product.category_id;
-      if (product.slug !== undefined) allowedUpdates.slug = product.slug;
+      if (updateFields.name !== undefined)
+        allowedUpdates.name = updateFields.name;
+      if (updateFields.description !== undefined)
+        allowedUpdates.description = updateFields.description;
+      if (updateFields.category_id !== undefined)
+        allowedUpdates.category_id = updateFields.category_id;
+      if (updateFields.slug !== undefined)
+        allowedUpdates.slug = updateFields.slug;
 
+      console.log("🔍 Allowed Updates:", allowedUpdates);
+
+      // ✅ 3️⃣ Update Product Details (Only if necessary)
       if (Object.keys(allowedUpdates).length > 0) {
         const updateFieldsQuery = Object.keys(allowedUpdates)
           .map((key) => `${key} = ?`)
           .join(", ");
+
         const updateValues = [...Object.values(allowedUpdates), uuid, store_id];
 
         const [updateResult] = await pool.query(
           `UPDATE products SET ${updateFieldsQuery}, updated_at = NOW() WHERE uuid = ? AND store_id = ?`,
           updateValues
         );
-        console.log("Update Result:", updateResult);
+        console.log("🔄 Old Product Data:", existingProduct);
+        console.log("🆕 New Update Data:", allowedUpdates);
 
         if (updateResult.affectedRows === 0) {
           return { status: "error", code: 400, message: "No changes detected" };
         }
       }
 
-      // 📌 3️⃣ Soft Delete & Update Variants
+      // ✅ 4️⃣ Soft Delete & Update Variants
       if (variants.length > 0) {
         await pool.query(
           "UPDATE product_variants SET status = 'inactive' WHERE product_id = ?",
@@ -138,7 +143,7 @@ const productModel = {
         }
       }
 
-      // 📌 4️⃣ Soft Delete & Update Attributes
+      // ✅ 5️⃣ Soft Delete & Update Attributes
       if (attributes.length > 0) {
         await pool.query(
           "UPDATE product_attributes SET status = 'inactive' WHERE product_id = ?",
@@ -161,8 +166,9 @@ const productModel = {
         }
       }
 
-      // 📌 5️⃣ Soft Delete & Update Media
+      // ✅ 6️⃣ Soft Delete & Update Media
       if (media.length > 0) {
+        // 🛑 Ensure old media is deactivated before inserting new ones
         await pool.query(
           "UPDATE product_media SET status = 'inactive' WHERE product_id = ?",
           [existingProduct.id]
@@ -177,14 +183,29 @@ const productModel = {
             };
           }
 
-          await pool.query(
-            "INSERT INTO product_media (product_id, type, url, status) VALUES (?, ?, ?, 'active')",
-            [existingProduct.id, m.type, m.url]
+          // 🧐 Check if the same media already exists (inactive)
+          const [existingMediaRows] = await pool.query(
+            "SELECT id FROM product_media WHERE product_id = ? AND url = ?",
+            [existingProduct.id, m.url]
           );
+
+          if (existingMediaRows.length > 0) {
+            // ✅ If media already exists, reactivate it instead of inserting a new row
+            await pool.query(
+              "UPDATE product_media SET status = 'active' WHERE id = ?",
+              [existingMediaRows[0].id]
+            );
+          } else {
+            // ✅ Otherwise, insert new media
+            await pool.query(
+              "INSERT INTO product_media (product_id, type, url, status) VALUES (?, ?, ?, 'active')",
+              [existingProduct.id, m.type, m.url]
+            );
+          }
         }
       }
 
-      // ✅ 6️⃣ Fetch and return updated product
+      // ✅ 7️⃣ Fetch and return updated product
       const [updatedProductRows] = await pool.query(
         "SELECT * FROM products WHERE uuid = ?",
         [uuid]

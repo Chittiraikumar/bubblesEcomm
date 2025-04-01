@@ -144,7 +144,7 @@ CREATE TABLE categories (
   description TEXT,
   image VARCHAR(500),
   status ENUM('active', 'inactive', 'deleted') DEFAULT 'active',
-  is_deleted BOOLEAN DEFAULT FALSE;
+  is_deleted BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
