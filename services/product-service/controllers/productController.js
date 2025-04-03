@@ -95,7 +95,7 @@ const productController = {
       );
     } catch (error) {
       if (error.code) {
-        return res.status(500).json(errorHandler(error));
+        return res.status(500).json(error);
       }
       next(error);
     }

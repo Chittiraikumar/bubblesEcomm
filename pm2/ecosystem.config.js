@@ -8,6 +8,7 @@ module.exports = {
       watch: true,
       env: {
         NODE_ENV: "development",
+        PORT: 5000,
       },
     },
     {
@@ -18,6 +19,9 @@ module.exports = {
       watch: true,
       env: {
         NODE_ENV: "development",
+        PORT: 5002,
+        AUTH_DB_NAME: "pm2_bubbles_ecomm_auth_db",
+        STORE_DB_NAME: "pm2_bubbles_ecomm_store_db",
       },
     },
     {
@@ -28,6 +32,18 @@ module.exports = {
       watch: true,
       env: {
         NODE_ENV: "development",
+        PORT: 5001,
+      },
+    },
+    {
+      name: "product-service",
+      script: "./services/product-service/server.js",
+      instances: "1",
+      exec_mode: "cluster",
+      watch: true,
+      env: {
+        NODE_ENV: "development",
+        PORT: 5003,
       },
     },
   ],
