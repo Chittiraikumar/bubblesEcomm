@@ -315,33 +315,59 @@ const productController = {
   // ✅ Get All Products (Paginated, Filtered)
   getAllProducts: async (req, res, next) => {
     try {
-      const {
-        store_id: storeId,
-        search,
-        category_id,
-        status,
-        priceMin,
-        priceMax,
-        page = 1,
-        limit = 10,
-      } = req.query;
-      const result = await productModel.getProducts({
+      const user = req.user;
+      if (!user || !user.storeId) {
+        return res.status(400).json({
+          status: "error",
+          message: "Invalid user context. Store ID missing.",
+          errors: [],
+        });
+      }
+
+      const { storeId, role } = user;
+
+      // Pagination & filter parsing
+      const page = parseInt(req.query.page) || 1;
+      const limit = parseInt(req.query.limit) || 10;
+      const offset = (page - 1) * limit;
+
+      const filters = { ...req.query };
+
+      // Clean pagination params from filters
+      delete filters.page;
+      delete filters.limit;
+
+      // Fetch products and total count
+      const result = await productModel.getAllProducts(
         storeId,
-        search,
-        categoryId: category_id,
-        status,
-        priceMin,
-        priceMax,
-        page,
+        role,
+        filters,
         limit,
-      });
-      res.status(200).json({
+        offset
+      );
+
+      const responsePayload = {
+        products: result.products,
+        pagination: {
+          totalItems: result.totalItems,
+          totalPages: Math.ceil(result.totalItems / limit),
+          currentPage: page,
+          pageSize: limit,
+        },
+      };
+
+      return res.status(200).json({
         status: "success",
-        data: result.products,
-        pagination: result.pagination,
+        message: "Products fetched successfully",
+        data: responsePayload,
       });
     } catch (error) {
-      next(error);
+      console.error("❌ Error fetching products:", error.message);
+      return res.status(500).json({
+        status: "error",
+        message: "Internal server error",
+        errors: [],
+      });
     }
   },
 };

@@ -164,72 +164,41 @@ const productModel = {
   },
 
   // ✅ Get All Products (Pagination + Search + Filter)
-  getProducts: async ({
-    storeId,
-    search,
-    categoryId,
-    status,
-    priceMin,
-    priceMax,
-    ratingMin,
-    page = 1,
-    limit = 10,
-  }) => {
-    const offset = (page - 1) * limit;
-    const filters = [`store_id = ?`];
+  getAllProducts: async (storeId, role, filters, limit, offset) => {
+    let whereClause = `WHERE p.store_id = ? AND p.is_deleted = 0`;
     const values = [storeId];
 
-    if (categoryId) {
-      filters.push(`category_id = ?`);
-      values.push(categoryId);
+    if (filters.name) {
+      whereClause += ` AND p.name LIKE ?`;
+      values.push(`%${filters.name}%`);
     }
 
-    if (status) {
-      filters.push(`status = ?`);
-      values.push(status);
-    }
+    // Add more filters here...
 
-    if (search) {
-      filters.push(`(name LIKE ? OR description LIKE ?)`);
-      values.push(`%${search}%`, `%${search}%`);
-    }
+    const countQuery = `
+    SELECT COUNT(*) as total
+    FROM products p
+    ${whereClause}
+  `;
 
-    if (priceMin !== undefined) {
-      filters.push(
-        `id IN (SELECT product_id FROM product_variants WHERE price >= ?)`
-      );
-      values.push(priceMin);
-    }
+    const dataQuery = `
+    SELECT p.uuid, p.name, c.name AS category_name, v.name AS vendor_name
+    FROM products p
+    LEFT JOIN categories c ON p.category_id = c.id
+    LEFT JOIN vendors v ON p.vendor_id = v.id
+    ${whereClause}
+    ORDER BY p.created_at DESC
+    LIMIT ? OFFSET ?
+  `;
 
-    if (priceMax !== undefined) {
-      filters.push(
-        `id IN (SELECT product_id FROM product_variants WHERE price <= ?)`
-      );
-      values.push(priceMax);
-    }
+    const [countResult] = await pool.query(countQuery, values);
+    const totalItems = countResult[0].total;
 
-    const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+    const [products] = await pool.query(dataQuery, [...values, limit, offset]);
 
-    const [products] = await pool.query(
-      `SELECT * FROM products ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-      [...values, Number(limit), Number(offset)]
-    );
-
-    const [[{ count }]] = await pool.query(
-      `SELECT COUNT(*) AS count FROM products ${whereClause}`,
-      values
-    );
-
-    return {
-      products,
-      pagination: {
-        total: count,
-        page: Number(page),
-        limit: Number(limit),
-        pages: Math.ceil(count / limit),
-      },
-    };
+    return { products, totalItems };
   },
+
   getProductWithDetails: async (productId) => {
     const [rows] = await pool.query(
       `

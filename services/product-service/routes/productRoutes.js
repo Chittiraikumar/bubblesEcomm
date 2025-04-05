@@ -16,8 +16,8 @@ router.post(
   verifyPermission("products", "create"),
   productController.createProduct
 );
-router.get("/", productController.getAllProducts);
-router.get("/:uuid", productController.getProductByUUID);
+router.get("/", verifyToken, productController.getAllProducts);
+router.get("/:uuid", verifyToken, productController.getProductByUUID);
 router.put(
   "/:uuid",
   verifyToken,
