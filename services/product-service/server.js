@@ -14,6 +14,9 @@ const mediaRoutes = require("./routes/mediaRoutes");
 const inventoryRoutes = require("./routes/inventoryRoutes");
 const historyRoutes = require("./routes/historyRoutes");
 const reviewRoutes = require("./routes/reviewRoutes");
+const {
+  formatResponse,
+} = require("../../shared/middlewares/responseFormatter");
 
 dotenv.config({ path: require("path").resolve(__dirname, "./.env") });
 
