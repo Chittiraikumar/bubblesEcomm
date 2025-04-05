@@ -32,7 +32,7 @@ const productController = {
           .json(formatResponse("error", "Vendor not associated with product"));
       }
 
-      // Validate Vendor & Category Existence
+      // Validate Vendor & Category
       const [vendorExists, categoryExists] = await Promise.all([
         vendorModel.getVendorById(vendorId),
         categoryModel.getCategoryById(category_id),
@@ -41,56 +41,32 @@ const productController = {
       if (!vendorExists) {
         return res
           .status(404)
-          .json(
-            formatResponse(
-              "error",
-              "Vendor does not exist. Please provide a valid vendor."
-            )
-          );
+          .json(formatResponse("error", "Vendor does not exist."));
       }
 
       if (!categoryExists) {
         return res
           .status(400)
-          .json(
-            formatResponse(
-              "error",
-              "Category does not exist. Please provide a valid category."
-            )
-          );
+          .json(formatResponse("error", "Category does not exist."));
       }
 
+      // Add store/vendor IDs
       product.store_id = storeId;
       product.vendor_id = vendorId;
 
-      const newProduct = await productModel.createProduct(storeId, product);
-      const productId = newProduct.productId;
-
-      await Promise.all([
-        ...variants.map((variant) => {
-          variant.product_id = productId;
-          return variantModel.createVariant(variant);
-        }),
-        ...attributes.map((attribute) => {
-          attribute.product_id = productId;
-          return attributeModel.createAttribute(attribute);
-        }),
-        ...media.map((mediaItem) => {
-          mediaItem.product_id = productId;
-          return mediaModel.createMedia(mediaItem);
-        }),
-      ]);
-
-      await historyModel.logHistory({
-        product_id: productId,
-        action: "created",
-        changed_by: userId,
-        changes: { product, variants, attributes, media },
+      // 👇 Send everything to the model
+      const newProduct = await productModel.createProduct({
+        productData: product,
+        variants,
+        attributes,
+        media,
+        createdBy: userId,
       });
 
       res.status(201).json(
         formatResponse("success", "Product created successfully", {
-          productId,
+          productId: newProduct.productId,
+          productUuid: newProduct.uuid,
         })
       );
     } catch (error) {
@@ -129,7 +105,6 @@ const productController = {
 
   updateProduct: async (req, res, next) => {
     try {
-      // ✅ Ensure `uuid` is correctly extracted from params
       const { uuid } = req.params;
       if (!uuid) {
         return res
@@ -137,7 +112,6 @@ const productController = {
           .json({ status: "error", message: "Product UUID is required" });
       }
 
-      // ✅ Ensure `req.body` contains valid product data
       const {
         product = {},
         variants = [],
@@ -153,7 +127,6 @@ const productController = {
           .json({ status: "error", message: "Product not found" });
       }
 
-      // ✅ Only update changed fields
       const updateFields = {};
       if (product.name && product.name !== oldProduct.name)
         updateFields.name = product.name;
@@ -172,31 +145,40 @@ const productController = {
         console.log("✅ No product fields to update.");
       }
 
-      if (!oldProduct || !oldProduct.id) {
+      if (!oldProduct.id) {
         console.error("❌ Error: oldProduct.id is missing!");
         return;
       } else {
         console.log("✅ oldProduct ID:", oldProduct.id);
       }
 
-      // ✅ Update Variants without full deletion
+      // ✅ Update or Create Variants Based on SKU
       for (const variant of variants) {
         if (variant.sku) {
           const existingVariant = await variantModel.getVariantBySKU(
             oldProduct.id,
             variant.sku
           );
+
           if (existingVariant) {
-            console.log(`🛠 Updating variant SKU: ${variant.sku}`);
             await variantModel.updateVariant(existingVariant.id, {
               price: variant.price ?? existingVariant.price,
-              stock: variant.stock ?? existingVariant.stock,
+              online_stock:
+                variant.online_stock ?? existingVariant.online_stock,
+              offline_stock:
+                variant.offline_stock ?? existingVariant.offline_stock ?? 0, // Optional
+              weight: variant.weight ?? existingVariant.weight ?? 0, // Optional
+              status: variant.status ?? existingVariant.status ?? "active",
             });
           } else {
-            console.log(`➕ Adding new variant SKU: ${variant.sku}`);
             await variantModel.createVariant({
-              ...variant,
               product_id: oldProduct.id,
+              sku: variant.sku,
+              price: variant.price ?? 0,
+              online_stock: variant.online_stock ?? 0,
+              offline_stock: variant.offline_stock ?? 0,
+              weight: variant.weight ?? 0,
+              status: variant.status ?? "active",
             });
           }
         }
@@ -204,18 +186,18 @@ const productController = {
 
       // ✅ Update Attributes
       for (const attr of attributes) {
-        if (attr.name) {
+        if (attr.attribute_name) {
           const existingAttr = await attributeModel.getAttributeByName(
             oldProduct.id,
-            attr.name
+            attr.attribute_name
           );
+
           if (existingAttr) {
-            console.log(`🛠 Updating attribute: ${attr.name}`);
             await attributeModel.updateAttribute(existingAttr.id, {
-              value: attr.value,
+              attribute_value: attr.attribute_value,
+              unit: attr.unit,
             });
           } else {
-            console.log(`➕ Adding new attribute: ${attr.name}`);
             await attributeModel.createAttribute({
               ...attr,
               product_id: oldProduct.id,
@@ -225,23 +207,52 @@ const productController = {
       }
 
       // ✅ Update Media
-      for (const mediaItem of media) {
-        if (mediaItem.url) {
-          const existingMedia = await mediaModel.getMediaByURL(
-            oldProduct.id,
-            mediaItem.url
-          );
-          if (!existingMedia) {
-            console.log(`➕ Adding new media: ${mediaItem.url}`);
-            await mediaModel.createMedia({
-              ...mediaItem,
-              product_id: oldProduct.id,
-            });
-          }
+      // Fetch existing media for the product
+      const existingMediaList = await mediaModel.getAllMediaURLsByProductId(
+        oldProduct.id
+      );
+      const existingURLs = existingMediaList.map((m) => m.url);
+      const newURLs = media.map((m) => m.url);
+
+      // 🌀 Soft delete removed media
+      for (const existing of existingMediaList) {
+        if (!newURLs.includes(existing.url)) {
+          await mediaModel.softDeleteMedia(existing.id);
         }
       }
 
-      // ✅ Log Changes only if updates were made
+      // 🛠 Create or Update Media
+      for (const mediaItem of media) {
+        if (!mediaItem.url) continue;
+
+        const existingMedia = await mediaModel.getMediaByURL(
+          oldProduct.id,
+          mediaItem.url
+        );
+
+        if (existingMedia) {
+          // ✅ Reactivate media if it was previously soft-deleted
+          if (existingMedia.status === "deleted") {
+            await mediaModel.updateMedia(existingMedia.id, {
+              ...mediaItem,
+              status: "active",
+            });
+          } else {
+            // ✅ Optionally update type/is_primary
+            await mediaModel.updateMedia(existingMedia.id, {
+              ...mediaItem,
+            });
+          }
+        } else {
+          // ✅ Create new media
+          await mediaModel.createMedia({
+            ...mediaItem,
+            product_id: oldProduct.id,
+          });
+        }
+      }
+
+      // ✅ Log product update history
       if (
         Object.keys(updateFields).length > 0 ||
         variants.length > 0 ||

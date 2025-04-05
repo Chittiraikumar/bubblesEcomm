@@ -1,231 +1,141 @@
 const pool = require("../database/db-config");
+const { v4: uuidv4 } = require("uuid");
 
 const productModel = {
   // ✅ Create Product
-  createProduct: async (store_id, data) => {
+  createProduct: async ({
+    productData,
+    variants = [],
+    attributes = [],
+    media = [],
+    createdBy,
+  }) => {
+    const connection = await pool.getConnection();
     try {
-      const { slug, sku } = data;
-      const [existingProduct] = await pool.query(
-        `SELECT * FROM products WHERE slug = ?`,
-        [slug]
-      );
-      if (existingProduct.length > 0) {
-        const error = new Error(`Product with slug '${slug}' already exists.`);
-        error.statusCode = 409;
-        throw error;
-      }
+      await connection.beginTransaction();
 
-      const [existingVariant] = await pool.query(
-        `SELECT * FROM product_variants WHERE sku = ?`,
-        [sku]
-      );
-      if (existingVariant.length > 0) {
-        const error = new Error(`Variant with SKU '${sku}' already exists.`);
-        error.statusCode = 409;
-        throw error;
-      }
+      const productUUID = uuidv4();
 
-      const [result] = await pool.query(
+      // 1. Create product
+      const [productResult] = await connection.query(
         `INSERT INTO products (uuid, store_id, vendor_id, category_id, name, slug, description, status)
-       VALUES (UUID(),?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          store_id,
-          data.vendor_id || null,
-          data.category_id,
-          data.name,
-          slug,
-          data.description || "",
-          data.status || "draft",
+          productUUID,
+          productData.store_id,
+          productData.vendor_id,
+          productData.category_id,
+          productData.name,
+          productData.slug,
+          productData.description,
+          productData.status || "draft",
+        ]
+      );
+      const productId = productResult.insertId;
+
+      // 2. Add variants
+      for (const variant of variants) {
+        await connection.query(
+          `INSERT INTO product_variants (product_id, sku, price, online_stock, offline_stock)
+         VALUES (?, ?, ?, ?, ?)`,
+          [
+            productId,
+            variant.sku,
+            variant.price,
+            variant.online_stock || 0,
+            variant.offline_stock || 0,
+          ]
+        );
+      }
+
+      // 3. Add attributes
+      for (const attr of attributes) {
+        await connection.query(
+          `INSERT INTO product_attributes (product_id, attribute_name, attribute_value, unit)
+         VALUES (?, ?, ?, ?)`,
+          [
+            productId,
+            attr.attribute_name,
+            attr.attribute_value,
+            attr.unit || null,
+          ]
+        );
+      }
+
+      // 4. Add media
+      for (let i = 0; i < media.length; i++) {
+        const m = media[i];
+        await connection.query(
+          `INSERT INTO product_media (product_id, url, type, is_primary)
+         VALUES (?, ?, ?, ?)`,
+          [productId, m.url, m.type || "image", m.is_primary || i === 0]
+        );
+      }
+
+      // 5. Insert product history
+      await connection.query(
+        `INSERT INTO product_history (product_id, action, changed_by, changes)
+       VALUES (?, 'created', ?, ?)`,
+        [
+          productId,
+          createdBy,
+          JSON.stringify({ product: productData, variants, attributes, media }),
         ]
       );
 
-      return { productId: result.insertId };
+      await connection.commit();
+
+      return { productId, uuid: productUUID };
     } catch (error) {
-      console.error(`❌ Create Product Error: ${error.message}`);
+      await connection.rollback();
       throw error;
+    } finally {
+      connection.release();
     }
   },
 
-  updateProduct: async (store_id, uuid, updateFields = {}) => {
+  updateProduct: async (storeId, uuid, data) => {
+    const connection = await pool.getConnection();
+    await connection.beginTransaction();
+
     try {
-      if (typeof updateFields !== "object" || Array.isArray(updateFields)) {
-        return {
-          status: "error",
-          code: 400,
-          message: "Invalid update data format",
-        };
-      }
-
-      // ✅ 1️⃣ Fetch Existing Product
-      const [[existingProduct]] = await pool.query(
-        "SELECT * FROM products WHERE uuid = ? AND store_id = ?",
-        [uuid, store_id]
+      // 1. Fetch existing product by UUID and store
+      const [existingRows] = await connection.query(
+        "SELECT id FROM products WHERE uuid = ? AND store_id = ? AND deleted_at IS NULL",
+        [uuid, storeId]
       );
-      if (!existingProduct) {
-        return { status: "error", code: 404, message: "Product not found" };
+
+      if (existingRows.length === 0) {
+        throw new Error("Product not found");
       }
 
-      // ✅ 2️⃣ Extract Allowed Updates
-      const {
-        product = {},
-        variants = [],
-        attributes = [],
-        media = [],
-      } = updateFields;
+      const productId = existingRows[0].id;
 
-      const allowedUpdates = {};
-      if (updateFields.name !== undefined)
-        allowedUpdates.name = updateFields.name;
-      if (updateFields.description !== undefined)
-        allowedUpdates.description = updateFields.description;
-      if (updateFields.category_id !== undefined)
-        allowedUpdates.category_id = updateFields.category_id;
-      if (updateFields.slug !== undefined)
-        allowedUpdates.slug = updateFields.slug;
+      // 2. Basic product field updates
+      const fields = [];
+      const values = [];
 
-      console.log("🔍 Allowed Updates:", allowedUpdates);
+      for (const [key, value] of Object.entries(data)) {
+        fields.push(`${key} = ?`);
+        values.push(value);
+      }
 
-      // ✅ 3️⃣ Update Product Details (Only if necessary)
-      if (Object.keys(allowedUpdates).length > 0) {
-        const updateFieldsQuery = Object.keys(allowedUpdates)
-          .map((key) => `${key} = ?`)
-          .join(", ");
-
-        const updateValues = [...Object.values(allowedUpdates), uuid, store_id];
-
-        const [updateResult] = await pool.query(
-          `UPDATE products SET ${updateFieldsQuery}, updated_at = NOW() WHERE uuid = ? AND store_id = ?`,
-          updateValues
+      if (fields.length > 0) {
+        await connection.query(
+          `UPDATE products SET ${fields.join(
+            ", "
+          )}, updated_at = NOW() WHERE id = ?`,
+          [...values, productId]
         );
-        console.log("🔄 Old Product Data:", existingProduct);
-        console.log("🆕 New Update Data:", allowedUpdates);
-
-        if (updateResult.affectedRows === 0) {
-          return { status: "error", code: 400, message: "No changes detected" };
-        }
       }
 
-      // ✅ 4️⃣ Soft Delete & Update Variants
-      if (variants.length > 0) {
-        await pool.query(
-          "UPDATE product_variants SET status = 'inactive' WHERE product_id = ?",
-          [existingProduct.id]
-        );
-
-        for (const variant of variants) {
-          const [existingVariantRows] = await pool.query(
-            "SELECT * FROM product_variants WHERE product_id = ? AND sku = ?",
-            [existingProduct.id, variant.sku]
-          );
-          const existingVariant = existingVariantRows[0];
-
-          if (existingVariant) {
-            await pool.query(
-              "UPDATE product_variants SET online_stock = ?, price = ?, updated_at = NOW(), status = 'active' WHERE id = ?",
-              [
-                variant.stock ?? existingVariant.online_stock,
-                variant.price ?? existingVariant.price,
-                existingVariant.id,
-              ]
-            );
-          } else {
-            await pool.query(
-              "INSERT INTO product_variants (product_id, sku, price, online_stock, status) VALUES (?, ?, ?, ?, ?)",
-              [
-                existingProduct.id,
-                variant.sku,
-                variant.price || 0,
-                variant.stock || 0,
-                "active",
-              ]
-            );
-          }
-        }
-      }
-
-      // ✅ 5️⃣ Soft Delete & Update Attributes
-      if (attributes.length > 0) {
-        await pool.query(
-          "UPDATE product_attributes SET status = 'inactive' WHERE product_id = ?",
-          [existingProduct.id]
-        );
-
-        for (const attr of attributes) {
-          if (!attr.name || !attr.value) {
-            return {
-              status: "error",
-              code: 400,
-              message: "Attribute name and value are required",
-            };
-          }
-
-          await pool.query(
-            "INSERT INTO product_attributes (product_id, attribute_name, attribute_value, unit, status) VALUES (?, ?, ?, ?, 'active')",
-            [existingProduct.id, attr.name, attr.value, attr.unit || null]
-          );
-        }
-      }
-
-      // ✅ 6️⃣ Soft Delete & Update Media
-      if (media.length > 0) {
-        // 🛑 Ensure old media is deactivated before inserting new ones
-        await pool.query(
-          "UPDATE product_media SET status = 'inactive' WHERE product_id = ?",
-          [existingProduct.id]
-        );
-
-        for (const m of media) {
-          if (!m.url || !m.type) {
-            return {
-              status: "error",
-              code: 400,
-              message: "Media URL and type are required",
-            };
-          }
-
-          // 🧐 Check if the same media already exists (inactive)
-          const [existingMediaRows] = await pool.query(
-            "SELECT id FROM product_media WHERE product_id = ? AND url = ?",
-            [existingProduct.id, m.url]
-          );
-
-          if (existingMediaRows.length > 0) {
-            // ✅ If media already exists, reactivate it instead of inserting a new row
-            await pool.query(
-              "UPDATE product_media SET status = 'active' WHERE id = ?",
-              [existingMediaRows[0].id]
-            );
-          } else {
-            // ✅ Otherwise, insert new media
-            await pool.query(
-              "INSERT INTO product_media (product_id, type, url, status) VALUES (?, ?, ?, 'active')",
-              [existingProduct.id, m.type, m.url]
-            );
-          }
-        }
-      }
-
-      // ✅ 7️⃣ Fetch and return updated product
-      const [updatedProductRows] = await pool.query(
-        "SELECT * FROM products WHERE uuid = ?",
-        [uuid]
-      );
-      const updatedProduct = updatedProductRows[0];
-
-      return {
-        status: "success",
-        code: 200,
-        message: "Product updated successfully",
-        product: updatedProduct,
-      };
+      await connection.commit();
+      return { uuid, message: "Product updated successfully" };
     } catch (error) {
-      console.error("❌ Update Product Error:", error);
-      return {
-        status: "error",
-        code: 500,
-        message:
-          error.sqlMessage || "An error occurred while updating the product",
-      };
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
     }
   },
 
@@ -319,6 +229,33 @@ const productModel = {
         pages: Math.ceil(count / limit),
       },
     };
+  },
+  getProductWithDetails: async (productId) => {
+    const [rows] = await pool.query(
+      `
+    SELECT 
+      p.uuid AS product_uuid,
+      p.name AS product_name,
+      s.store_name AS store_name,
+      v.name AS vendor_name,
+      c.name AS category_name,
+      (
+        SELECT url 
+        FROM product_media 
+        WHERE product_id = p.id AND status = 'active' 
+        ORDER BY is_primary DESC, id ASC 
+        LIMIT 1
+      ) AS image_url
+    FROM products p
+    LEFT JOIN pm2_bubbles_ecomm_store_db.stores s ON p.store_id = s.id
+    LEFT JOIN vendors v ON p.vendor_id = v.id
+    LEFT JOIN categories c ON p.category_id = c.id
+    WHERE p.id = ?
+    `,
+      [productId]
+    );
+
+    return rows[0] || null;
   },
 };
 

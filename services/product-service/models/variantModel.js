@@ -4,26 +4,35 @@ const variantModel = {
   // ✅ Create Variant
   createVariant: async (data) => {
     const [result] = await pool.query(
-      `INSERT INTO product_variants (product_id, sku, price, online_stock, offline_stock, weight, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO product_variants 
+     (product_id, sku, price, online_stock, offline_stock, weight, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         data.product_id,
         data.sku,
-        data.price,
-        data.online_stock || 0,
-        data.offline_stock || 0,
-        data.weight || 0,
-        data.status || "active",
+        data.price ?? 0,
+        data.online_stock ?? 0,
+        data.offline_stock ?? 0,
+        data.weight ?? 0,
+        data.status ?? "active",
       ]
     );
     return { variantId: result.insertId };
   },
+
   getVariantBySKU: async (product_id, sku) => {
-    const [variant] = await pool.query(
-      "SELECT * FROM product_variants WHERE product_id = ? AND sku = ?",
-      [product_id, sku]
-    );
-    return variant || null;
+    try {
+      const [rows] = await pool.query(
+        `SELECT * FROM product_variants 
+       WHERE product_id = ? AND sku = ? AND status != 'deleted' 
+       LIMIT 1`,
+        [product_id, sku]
+      );
+      return rows[0] || null;
+    } catch (error) {
+      console.error("❌ Error in getVariantBySKU:", error);
+      throw error;
+    }
   },
 
   // ✅ Get Variants by Product ID
@@ -49,32 +58,21 @@ const variantModel = {
     const fields = [];
     const values = [];
 
-    if (data.sku) {
-      fields.push("sku = ?");
-      values.push(data.sku);
-    }
-    if (data.price) {
-      fields.push("price = ?");
-      values.push(data.price);
-    }
-    if (data.online_stock !== undefined) {
-      fields.push("online_stock = ?");
-      values.push(data.online_stock);
-    }
-    if (data.offline_stock !== undefined) {
-      fields.push("offline_stock = ?");
-      values.push(data.offline_stock);
-    }
-    if (data.weight) {
-      fields.push("weight = ?");
-      values.push(data.weight);
-    }
-    if (data.status) {
-      fields.push("status = ?");
-      values.push(data.status);
+    for (const key of [
+      "sku",
+      "price",
+      "online_stock",
+      "offline_stock",
+      "weight",
+      "status",
+    ]) {
+      if (data[key] !== undefined) {
+        fields.push(`${key} = ?`);
+        values.push(data[key]);
+      }
     }
 
-    if (fields.length === 0) return false; // No updates
+    if (fields.length === 0) return false;
 
     values.push(id);
     const query = `UPDATE product_variants SET ${fields.join(

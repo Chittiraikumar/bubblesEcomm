@@ -163,6 +163,7 @@ CREATE TABLE products (
   description TEXT,
   status ENUM('draft', 'published', 'archived') DEFAULT 'draft',
   is_deleted BOOLEAN DEFAULT FALSE,
+  deleted_at DATETIME DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
