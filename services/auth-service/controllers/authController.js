@@ -75,6 +75,29 @@ const authController = {
   /** ✅ Login */
   login: async (req, res) => {
     const { email, password } = req.body;
+    const url = req.headers.origin?.toLowerCase();
+
+    let origin = null;
+
+    if (url) {
+      try {
+        // Ensure the URL has a protocol
+        const fixedUrl = /^https?:\/\//.test(url) ? url : `http://${url}`;
+
+        const parsedUrl = new URL(fixedUrl);
+        let hostname = parsedUrl.hostname;
+
+        // Remove "www." if present
+        if (hostname.startsWith("www.")) {
+          hostname = hostname.slice(4);
+        }
+
+        origin = hostname;
+      } catch (err) {
+        console.error("Invalid origin URL:", err.message);
+      }
+    }
+
     let connection;
 
     try {
@@ -92,19 +115,19 @@ const authController = {
       if (user.role.toLowerCase() === "owner") {
         const [ownerStores] = await connection.query(
           `
-                SELECT us.store_id, s.store_name, s.domain_name
-                FROM user_stores us
-                JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
-                WHERE us.user_id = ?
-            `,
-          [user.id]
+    SELECT us.store_id, s.store_name, s.domain_name
+    FROM user_stores us
+    JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
+    WHERE us.user_id = ? AND s.domain_name = ?
+  `,
+          [user.id, origin] // 👈 use the host directly here
         );
 
         let store = null; // Default to null if no store is assigned
         let storeId = null;
 
         if (ownerStores.length > 0) {
-          const domain = req.headers.host?.toLowerCase();
+          const domain = req.headers.origin?.toLowerCase();
 
           // Default to first store
           store = ownerStores[0];
@@ -163,7 +186,7 @@ const authController = {
           .json(formatResponse("error", "User is not assigned to any store"));
       }
 
-      const domain = req.headers.host?.toLowerCase();
+      const domain = req.headers.origin?.toLowerCase();
       let store = userStores[0];
 
       if (domain) {
@@ -242,7 +265,7 @@ const authController = {
   /** ✅ Customer Self-Register by Domain */
   registerCustomerByDomain: async (req, res) => {
     const { name, email, phone, password } = req.body;
-    const domain = req.headers.host?.toLowerCase();
+    const domain = req.headers.origin?.toLowerCase();
 
     const missingFields = userModel.validateRequiredFields({
       name,
@@ -279,7 +302,7 @@ const authController = {
   /** ✅ Customer Login by Domain */
   loginCustomerByDomain: async (req, res) => {
     const { email, password } = req.body;
-    const domain = req.headers.host?.toLowerCase();
+    const domain = req.headers.origin?.toLowerCase();
 
     let connection;
     try {

@@ -237,12 +237,19 @@ const storeController = {
       connection = await pool.getConnection();
       const STORE_DB = process.env.STORE_DB_NAME?.trim();
 
+      // Optional: Basic DB name validation (alphanumeric + underscores only)
+      if (!/^[a-zA-Z0-9_]+$/.test(STORE_DB)) {
+        return res
+          .status(500)
+          .json(formatResponse("error", "Invalid store DB configuration"));
+      }
+
       const [stores] = await connection.query(
         `
-                SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
-                FROM ${STORE_DB}.stores
-                WHERE domain_name = ? AND is_deleted = FALSE
-            `,
+        SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
+        FROM ${STORE_DB}.stores
+        WHERE domain_name = ? AND is_deleted = FALSE
+      `,
         [domain]
       );
 
