@@ -5,6 +5,9 @@ const path = require("path");
 const pool = require("../database/db-config");
 const redis = require("../../../shared/config/redisClient");
 const userModel = require("../models/userModel");
+const {
+  extractHostnameFromOrigin,
+} = require("../../../shared/middlewares/urlUtils");
 
 const {
   formatResponse,
@@ -76,27 +79,7 @@ const authController = {
   login: async (req, res) => {
     const { email, password } = req.body;
     const url = req.headers.origin?.toLowerCase();
-
-    let origin = null;
-
-    if (url) {
-      try {
-        // Ensure the URL has a protocol
-        const fixedUrl = /^https?:\/\//.test(url) ? url : `http://${url}`;
-
-        const parsedUrl = new URL(fixedUrl);
-        let hostname = parsedUrl.hostname;
-
-        // Remove "www." if present
-        if (hostname.startsWith("www.")) {
-          hostname = hostname.slice(4);
-        }
-
-        origin = hostname;
-      } catch (err) {
-        console.error("Invalid origin URL:", err.message);
-      }
-    }
+    const origin = extractHostnameFromOrigin(url);
 
     let connection;
 
@@ -174,9 +157,9 @@ const authController = {
             SELECT us.store_id, s.store_name, s.domain_name
             FROM user_stores us
             JOIN ${process.env.STORE_DB_NAME}.stores s ON us.store_id = s.id
-            WHERE us.user_id = ?
-        `,
-        [user.id]
+           WHERE us.user_id = ? AND s.domain_name = ?
+  `,
+        [user.id, origin]
       );
 
       if (!userStores.length) {
@@ -186,7 +169,9 @@ const authController = {
           .json(formatResponse("error", "User is not assigned to any store"));
       }
 
-      const domain = req.headers.origin?.toLowerCase();
+      const url = req.headers.origin?.toLowerCase();
+      const domain = extractHostnameFromOrigin(url);
+      console.log("Domain:", domain);
       let store = userStores[0];
 
       if (domain) {

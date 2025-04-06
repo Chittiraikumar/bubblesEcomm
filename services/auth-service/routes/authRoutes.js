@@ -108,7 +108,7 @@ router.post(
 
     next(); // Continue for Non-Owners
   },
-  extractDomain, // ✅ Only for non-owner roles
+  // ✅ Only for non-owner roles
   login
 );
 
