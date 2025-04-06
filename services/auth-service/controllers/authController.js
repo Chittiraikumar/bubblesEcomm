@@ -404,6 +404,45 @@ const authController = {
       return res.status(500).json(handleDatabaseError(error));
     }
   },
+  /** ✅ Get All Users for Current Store */
+  getUsersByStore: async (req, res) => {
+    const storeId = req.user?.storeId;
+
+    if (!storeId) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Store ID is missing in the token"));
+    }
+
+    let connection;
+    try {
+      connection = await pool.getConnection();
+
+      await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+      const [users] = await connection.query(
+        `
+      SELECT u.id, u.name, u.email, u.phone, r.name AS role
+      FROM users u
+      JOIN user_roles ur ON u.id = ur.user_id
+      JOIN roles r ON ur.role_id = r.id
+      JOIN user_stores us ON u.id = us.user_id
+      WHERE us.store_id = ?;
+      `,
+        [storeId]
+      );
+
+      connection.release();
+
+      return res
+        .status(200)
+        .json(formatResponse("success", "Users fetched successfully", users));
+    } catch (error) {
+      if (connection) connection.release();
+      console.error("❌ getUsersByStore Error:", error);
+      return res.status(500).json(handleDatabaseError(error));
+    }
+  },
 };
 
 module.exports = authController;

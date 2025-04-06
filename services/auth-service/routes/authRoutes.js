@@ -3,7 +3,14 @@ const rateLimit = require("express-rate-limit");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const extractDomain = require("../middlewares/extractDomain");
 const pool = require("../database/db-config");
-const { register, login, getUser, registerCustomerByDomain, loginCustomerByDomain } = require("../controllers/authController");
+const {
+  register,
+  login,
+  getUser,
+  registerCustomerByDomain,
+  loginCustomerByDomain,
+  getUsersByStore,
+} = require("../controllers/authController");
 const userModel = require("../models/userModel");
 
 const router = express.Router();
@@ -18,8 +25,8 @@ const generalLimiter = rateLimit({
   max: 100, // 100 requests per window
   message: {
     status: "error",
-    message: "Too many requests from this IP. Please try again later."
-  }
+    message: "Too many requests from this IP. Please try again later.",
+  },
 });
 
 // Customer Registration Limiter
@@ -28,8 +35,8 @@ const registerCustomerLimiter = rateLimit({
   max: 5, // 5 registration attempts per 15 minutes
   message: {
     status: "error",
-    message: "Too many customer registration attempts. Please try again later."
-  }
+    message: "Too many customer registration attempts. Please try again later.",
+  },
 });
 
 // Customer Login Limiter
@@ -38,8 +45,8 @@ const loginCustomerLimiter = rateLimit({
   max: 10, // 10 login attempts per 15 minutes
   message: {
     status: "error",
-    message: "Too many login attempts. Please try again later."
-  }
+    message: "Too many login attempts. Please try again later.",
+  },
 });
 
 // Admin / Manager / Owner Login Limiter
@@ -48,13 +55,9 @@ const loginLimiter = rateLimit({
   max: 10, // 10 login attempts per 15 minutes
   message: {
     status: "error",
-    message: "Too many login attempts. Please try again later."
-  }
+    message: "Too many login attempts. Please try again later.",
+  },
 });
-
-/**
- * ✅ Routes with Rate Limiting
- */
 
 // Register route: Only owners can use the register route
 router.post(
@@ -75,21 +78,19 @@ router.post(
 router.post(
   "/register-customer",
   registerCustomerLimiter,
+  extractDomain,
   registerCustomerByDomain
 );
 
 // Customer Login with Limiter
-router.post(
-  "/login-customer",
-  loginCustomerLimiter,
-  loginCustomerByDomain
-);
+router.post("/login-customer", loginCustomerLimiter, loginCustomerByDomain);
 
 // Create route: For regular user creation (admin, manager, etc.)
 router.post(
   "/create",
   generalLimiter, // Optional: limit employee/admin creation
   verifyToken,
+  extractDomain,
   register
 );
 
@@ -112,11 +113,7 @@ router.post(
 );
 
 // Get user route: Optionally rate limited for excessive calls
-router.get(
-  "/user",
-  generalLimiter,
-  verifyToken,
-  getUser
-);
+router.get("/user", generalLimiter, verifyToken, getUser);
+router.get("/users/employee", verifyToken, extractDomain, getUsersByStore);
 
 module.exports = router;
