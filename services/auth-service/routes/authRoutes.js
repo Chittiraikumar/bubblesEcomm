@@ -1,7 +1,6 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
-const extractDomain = require("../middlewares/extractDomain");
 const pool = require("../database/db-config");
 const {
   register,
@@ -69,7 +68,7 @@ router.post(
     }
     next();
   },
-  extractDomain, // ✅ Required only for non-owner roles
+
   verifyToken,
   register
 );
@@ -78,7 +77,6 @@ router.post(
 router.post(
   "/register-customer",
   registerCustomerLimiter,
-  extractDomain,
   registerCustomerByDomain
 );
 
@@ -90,7 +88,6 @@ router.post(
   "/create",
   generalLimiter, // Optional: limit employee/admin creation
   verifyToken,
-  extractDomain,
   register
 );
 
@@ -114,6 +111,6 @@ router.post(
 
 // Get user route: Optionally rate limited for excessive calls
 router.get("/user", generalLimiter, verifyToken, getUser);
-router.get("/users/employee", verifyToken, extractDomain, getUsersByStore);
+router.get("/users/employee", verifyToken, getUsersByStore);
 
 module.exports = router;
