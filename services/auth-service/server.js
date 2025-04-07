@@ -2,6 +2,7 @@ const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const authRoutes = require("./routes/authRoutes");
+const roleRoutes = require("./routes/rolesRoutes");
 const permissionRoutes = require("./routes/permissionRoutes");
 const pool = require("./database/db-config");
 const errorHandler = require("../../shared/middlewares/errorHandler");
@@ -29,7 +30,8 @@ pool.getConnection((err, connection) => {
 
 // ✅ Routes
 app.use("/api/auth", authRoutes);
-app.use("/api/permissions", permissionRoutes);
+app.use("/api/auth/roles", roleRoutes);
+app.use("/api/auth/permissions", permissionRoutes);
 
 // ✅ Health Check with Detailed Information
 app.get("/api/health", (req, res) => {
