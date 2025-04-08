@@ -3,7 +3,6 @@ const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
 const pool = require("../database/db-config");
-// const redis = require("../../../shared/config/redisClient");
 const userModel = require("../models/userModel");
 const {
   extractHostnameFromOrigin,
@@ -31,7 +30,6 @@ const generateTokens = async (userId, role, storeId = null) => {
     expiresIn: process.env.JWT_REFRESH_EXPIRY,
   });
 
-  //  await redis.set(`refreshToken:${userId}`, refreshToken, "EX", 604800);
   return { accessToken, refreshToken };
 };
 
@@ -214,19 +212,6 @@ const authController = {
     } catch (error) {
       if (connection) connection.release();
       console.error("❌ Login Error:", error);
-      return res.status(500).json(handleDatabaseError(error));
-    }
-  },
-
-  /** ✅ Logout */
-  logout: async (req, res) => {
-    try {
-      //  await redis.del(`refreshToken:${req.user.id}`);
-      return res
-        .status(200)
-        .json(formatResponse("success", "User logged out successfully"));
-    } catch (error) {
-      console.error("❌ Logout Error:", error);
       return res.status(500).json(handleDatabaseError(error));
     }
   },
