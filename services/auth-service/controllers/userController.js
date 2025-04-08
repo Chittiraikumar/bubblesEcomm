@@ -4,6 +4,7 @@ const {
   handleDatabaseError,
   handleValidationError,
 } = require("../../../shared/middlewares/responseFormatter");
+const pool = require("../database/db-config");
 
 const userController = {
   /** ✅ Get All Active (Non-deleted) Users for Current Store */
@@ -256,7 +257,7 @@ const userController = {
 
   getSoftDeletedUsers: async (req, res) => {
     const storeId = req.user?.storeId;
-
+    console.log("Store ID:", storeId);
     if (!storeId) {
       return res
         .status(400)

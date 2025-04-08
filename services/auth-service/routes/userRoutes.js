@@ -14,24 +14,16 @@ const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 
 router.get("/users/employee", verifyToken, getUsersByStore);
 
-// ✅ Get single user by UUID (store-scoped)
-router.get("/:uuid", verifyToken, getUserByUUID);
-
-// ✅ Update user by UUID (store-scoped)
-router.put("/:uuid", verifyToken, updateUser);
-
-// ✅ Delete user by UUID (store-scoped)
-router.delete("/:uuid", verifyToken, deleteUser);
-
-// View all soft-deleted users in the store
+// ✅ FIX: Place this before any route with `/:uuid`
 router.get("/deleted", verifyToken, getSoftDeletedUsers);
 
-// Soft delete a user (set is_deleted = true)
-router.patch("/:uuid/soft-delete", verifyToken, softDeleteUserById);
-
-// Restore a soft-deleted user (set is_deleted = false)
-router.patch("/:uuid/restore", verifyToken, restoreUser);
-
 router.get("/user", verifyToken, getUser);
+
+// ✅ UUID-specific routes (keep after static ones)
+router.get("/:uuid", verifyToken, getUserByUUID);
+router.put("/:uuid", verifyToken, updateUser);
+router.delete("/:uuid", verifyToken, deleteUser);
+router.patch("/:uuid/delete", verifyToken, softDeleteUserById);
+router.patch("/:uuid/restore", verifyToken, restoreUser);
 
 module.exports = router;
