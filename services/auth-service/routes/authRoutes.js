@@ -10,6 +10,9 @@ const {
   loginCustomerByDomain,
   getUsersByStore,
 } = require("../controllers/authController");
+const {
+  formatResponse,
+} = require("../../../shared/middlewares/responseFormatter");
 const userModel = require("../models/userModel");
 
 const router = express.Router();
@@ -99,13 +102,20 @@ router.post(
     const { email } = req.body;
 
     // ✅ Check if the user is an Owner
+    if (await userModel.iscust(email)) {
+      return res
+        .status(401)
+        .json(formatResponse("error", "Unauthorized access"));
+    }
+
+    // ✅ Check if the user is an Owner
     if (await userModel.isOwner(email)) {
       return login(req, res, next); // ✅ Skip extractDomain for Owners
     }
 
     next(); // Continue for Non-Owners
   },
-  // ✅ Only for non-owner roles
+
   login
 );
 

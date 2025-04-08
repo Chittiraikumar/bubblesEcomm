@@ -328,6 +328,11 @@ const isOwner = async (email) => {
   return user?.role?.toLowerCase() === "owner";
 };
 
+const iscust = async (email) => {
+  const user = await findUserByEmail(email);
+  return user?.role?.toLowerCase() === "customer";
+};
+
 /** ✅ Check User Assigned to Store */
 const userStoreAssignment = async (connection, userId, storeId) => {
   await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
@@ -395,5 +400,6 @@ module.exports = {
   findUserByEmail,
   findUserById,
   isOwner,
+  iscust,
   resolveUserStore,
 };
