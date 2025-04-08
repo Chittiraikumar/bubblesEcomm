@@ -119,8 +119,4 @@ router.post(
   login
 );
 
-// Get user route: Optionally rate limited for excessive calls
-router.get("/user", generalLimiter, verifyToken, getUser);
-router.get("/users/employee", verifyToken, getUsersByStore);
-
 module.exports = router;

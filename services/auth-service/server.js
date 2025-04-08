@@ -2,6 +2,7 @@ const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const authRoutes = require("./routes/authRoutes");
+const userRoutes = require("./routes/userRoutes");
 const roleRoutes = require("./routes/rolesRoutes");
 const permissionRoutes = require("./routes/permissionRoutes");
 const pool = require("./database/db-config");
@@ -30,6 +31,7 @@ pool.getConnection((err, connection) => {
 
 // ✅ Routes
 app.use("/api/auth", authRoutes);
+app.use("/api/auth/user", userRoutes);
 app.use("/api/auth/roles", roleRoutes);
 app.use("/api/auth/permissions", permissionRoutes);
 

@@ -392,6 +392,140 @@ const resolveUserStore = async (user, domain) => {
   }
 };
 
+const getUserByUUIDScopedToStore = async (uuid, storeId) => {
+  const connection = await pool.getConnection();
+  await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+  const [rows] = await connection.query(
+    `
+    SELECT u.id, u.uuid, u.name, u.email, u.phone, r.name AS role
+    FROM users u
+    JOIN user_roles ur ON u.id = ur.user_id
+    JOIN roles r ON ur.role_id = r.id
+    JOIN user_stores us ON u.id = us.user_id
+    WHERE u.uuid = ? AND us.store_id = ?
+  `,
+    [uuid, storeId]
+  );
+
+  connection.release();
+  return rows[0] || null;
+};
+
+const getUserIdByUUIDScopedToStore = async (uuid, storeId) => {
+  const connection = await pool.getConnection();
+  await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+  const [rows] = await connection.query(
+    `
+    SELECT u.id FROM users u
+    JOIN user_stores us ON u.id = us.user_id
+    WHERE u.uuid = ? AND us.store_id = ?
+  `,
+    [uuid, storeId]
+  );
+
+  connection.release();
+  return rows[0]?.id || null;
+};
+
+const updateUserById = async (userId, updateFields) => {
+  const connection = await pool.getConnection();
+  await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+  const updateQuery = `
+    UPDATE users
+    SET ${Object.keys(updateFields)
+      .map((key) => `${key} = ?`)
+      .join(", ")}
+    WHERE id = ?
+  `;
+
+  const result = await connection.query(updateQuery, [
+    ...Object.values(updateFields),
+    userId,
+  ]);
+
+  connection.release();
+  return result[0].affectedRows > 0;
+};
+
+const deleteUserById = async (userId) => {
+  const connection = await pool.getConnection();
+  await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+  await connection.query(`DELETE FROM user_roles WHERE user_id = ?`, [userId]);
+  await connection.query(`DELETE FROM user_stores WHERE user_id = ?`, [userId]);
+  const [result] = await connection.query(`DELETE FROM users WHERE id = ?`, [
+    userId,
+  ]);
+
+  connection.release();
+  return result.affectedRows > 0;
+};
+
+const softDeleteUserById = async (userId) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [result] = await connection.query(
+      `UPDATE users SET is_deleted = TRUE WHERE id = ?`,
+      [userId]
+    );
+
+    return result.affectedRows > 0;
+  } catch (error) {
+    console.error("❌ softDeleteUserById Error:", error);
+    return false;
+  } finally {
+    connection.release();
+  }
+};
+
+const restoreUserById = async (userId) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [result] = await connection.query(
+      `UPDATE users SET is_deleted = FALSE WHERE id = ?`,
+      [userId]
+    );
+
+    return result.affectedRows > 0;
+  } catch (error) {
+    console.error("❌ restoreUserById Error:", error);
+    return false;
+  } finally {
+    connection.release();
+  }
+};
+
+const getSoftDeletedUsersByStore = async (storeId) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [rows] = await connection.query(
+      `
+      SELECT u.uuid, u.name, u.email, u.phone, u.user_code, u.created_at, u.updated_at
+      FROM users u
+      INNER JOIN user_stores us ON us.user_id = u.id
+      WHERE u.is_deleted = TRUE AND us.store_id = ?
+      `,
+      [storeId]
+    );
+
+    return rows;
+  } catch (error) {
+    console.error("❌ getSoftDeletedUsersByStore Error:", error);
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   validateRequiredFields,
   registerUser,
@@ -402,4 +536,11 @@ module.exports = {
   isOwner,
   iscust,
   resolveUserStore,
+  getUserByUUIDScopedToStore,
+  getUserIdByUUIDScopedToStore,
+  updateUserById,
+  deleteUserById,
+  softDeleteUserById,
+  restoreUserById,
+  getSoftDeletedUsersByStore,
 };
