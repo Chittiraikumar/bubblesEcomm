@@ -12,7 +12,7 @@ const {
 } = require("../controllers/userController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 
-router.get("/users/employee", verifyToken, getUsersByStore);
+router.get("/users", verifyToken, getUsersByStore);
 
 // ✅ FIX: Place this before any route with `/:uuid`
 router.get("/deleted", verifyToken, getSoftDeletedUsers);
