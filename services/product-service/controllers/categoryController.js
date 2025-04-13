@@ -3,6 +3,7 @@ const path = require("path");
 const categoryModel = require("../models/categoryModel");
 //const redisClient = require("../utils/cache");
 const { jsonToCSV, parseCSV } = require("../utils/fileUtils");
+const pool = require("../database/db-config");
 
 const categoryController = {
   // ✅ Create Category (with cache invalidation)
@@ -32,11 +33,12 @@ const categoryController = {
   // ✅ Get Categories list (with search, filter, pagination)
   getAllCategories: async (req, res) => {
     try {
-      const storeId = req.query.store_id;
+      const storeId = req.user?.storeId;
+      console.log("Store ID fetch from Category:", storeId);
       if (!storeId) {
         return res
           .status(400)
-          .json({ status: "error", message: "Store ID is required" });
+          .json(formatResponse("error", "Store ID is missing in the token"));
       }
 
       const { search, status, parent_id, page, limit } = req.query;
@@ -62,16 +64,23 @@ const categoryController = {
         .json({ status: "error", message: "Internal Server Error" });
     }
   },
-
   // ✅ Get Category by ID
   getCategoryById: async (req, res) => {
     try {
       const id = req.params.id;
-      const category = await categoryModel.getCategoryById(id);
+      const storeId = req.user.storeId;
+
+      const category = await categoryModel.getCategoryById(id, storeId);
       if (!category)
         return res
           .status(404)
           .json({ status: "error", message: "Category not found" });
+
+      if (category.store_id !== storeId)
+        return res
+          .status(403)
+          .json({ status: "error", message: "Unauthorized store access" });
+
       res.status(200).json({ status: "success", data: category });
     } catch (error) {
       console.error("❌ Get Category By ID Error:", error);
@@ -80,7 +89,6 @@ const categoryController = {
         .json({ status: "error", message: "Internal Server Error" });
     }
   },
-
   // ✅ Update Category (with cache invalidation)
   updateCategory: async (req, res) => {
     try {
@@ -109,11 +117,18 @@ const categoryController = {
   deleteCategory: async (req, res) => {
     try {
       const id = req.params.id;
+      const storeId = req.user.storeId;
+
       const category = await categoryModel.getCategoryById(id);
       if (!category)
         return res
           .status(404)
           .json({ status: "error", message: "Category not found" });
+
+      if (category.store_id !== storeId)
+        return res
+          .status(403)
+          .json({ status: "error", message: "Unauthorized store access" });
 
       const deleted = await categoryModel.deleteCategory(id);
       if (!deleted)
@@ -121,9 +136,7 @@ const categoryController = {
           .status(500)
           .json({ status: "error", message: "Failed to delete category" });
 
-      // Invalidate cache
-      // await redisClient.del(`category_tree_store_${category.store_id}`);
-
+      // await redisClient.del(`category_tree_store_${storeId}`);
       res.status(200).json({ status: "success", message: "Category deleted" });
     } catch (error) {
       console.error("❌ Delete Category Error:", error);
@@ -132,18 +145,11 @@ const categoryController = {
         .json({ status: "error", message: "Internal Server Error" });
     }
   },
-
   // ✅ Export Categories (CSV or JSON)
   exportCategories: async (req, res) => {
     try {
-      const storeId = req.query.store_id;
-      const format = req.query.format || "json"; // 'csv' or 'json'
-
-      if (!storeId) {
-        return res
-          .status(400)
-          .json({ status: "error", message: "Store ID is required" });
-      }
+      const storeId = req.user.storeId;
+      const format = req.query.format || "json";
 
       const categories = await categoryModel.getAllCategoriesForStore(storeId);
 
@@ -151,14 +157,14 @@ const categoryController = {
         const filePath = path.join(__dirname, "../../tmp/categories.csv");
         await jsonToCSV(categories);
 
-        return res.download("categories.csv", "categories.csv", (err) => {
+        return res.download(filePath, "categories.csv", (err) => {
           if (err) {
             console.error("❌ Error sending CSV:", err);
             res
               .status(500)
               .json({ status: "error", message: "Error sending CSV" });
           } else {
-            fs.unlinkSync(filePath); // delete file after download
+            fs.unlinkSync(filePath); // Delete after send
           }
         });
       } else {
@@ -178,13 +184,7 @@ const categoryController = {
 
   importCategories: async (req, res) => {
     try {
-      const storeId = req.body.store_id;
-
-      if (!storeId) {
-        return res
-          .status(400)
-          .json({ status: "error", message: "Store ID is required" });
-      }
+      const storeId = req.user.storeId;
 
       if (!req.file) {
         return res
@@ -193,7 +193,6 @@ const categoryController = {
       }
 
       const filePath = req.file.path;
-
       const csvData = await parseCSV(filePath);
 
       let inserted = 0;
@@ -208,11 +207,13 @@ const categoryController = {
           status: row.status || "active",
         };
 
-        const category = await categoryModel.createCategory(newCategory);
+        const category = await categoryModel.createCategory(
+          newCategory,
+          storeId
+        );
         if (category.categoryId) inserted++;
       }
 
-      // Invalidate cache after bulk import
       // await redisClient.del(`category_tree_store_${storeId}`);
 
       res.status(201).json({
@@ -226,31 +227,24 @@ const categoryController = {
         .json({ status: "error", message: "Internal Server Error" });
     }
   },
-
   // ✅ Get Category Tree with Redis caching
   getCategoryTree: async (req, res) => {
     try {
-      const storeId = req.query.store_id;
-      if (!storeId) {
-        return res
-          .status(400)
-          .json({ status: "error", message: "Store ID is required" });
-      }
+      const storeId = req.user.storeId;
 
       // const cacheKey = `category_tree_store_${storeId}`;
       // const cachedData = await redisClient.get(cacheKey);
 
-      /* if (cachedData) {
-      //  console.log("✅ Serving Category Tree from Redis Cache");
-        return res.status(200).json({
-          status: "success",
-          message: "Category tree fetched from cache",
-          data: JSON.parse(cachedData),
-        });
-      } */
+      // if (cachedData) {
+      //   return res.status(200).json({
+      //     status: "success",
+      //     message: "Category tree fetched from cache",
+      //     data: JSON.parse(cachedData),
+      //   });
+      // }
 
       const tree = await categoryModel.getCategoryTree(storeId);
-      // await redisClient.setEx(cacheKey, 300, JSON.stringify(tree)); // Cache for 5 min
+      // await redisClient.setEx(cacheKey, 300, JSON.stringify(tree));
 
       res.status(200).json({
         status: "success",

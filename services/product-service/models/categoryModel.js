@@ -6,21 +6,28 @@ const categoryModel = {
     const [result] = await pool.query(
       `INSERT INTO categories (store_id, name, parent_id, slug, description, image, status)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [ 
+      [
         storeId,
         data.name,
         data.parent_id || null,
         data.slug,
-        data.description || '',
-        data.image || '',
-        data.status || 'active'
+        data.description || "",
+        data.image || "",
+        data.status || "active",
       ]
     );
     return { categoryId: result.insertId };
   },
 
   // ✅ Get Categories with search, filter, pagination
-  getCategories: async ({ storeId, search = '', status, parent_id, page = 1, limit = 10 }) => {
+  getCategories: async ({
+    storeId,
+    search = "",
+    status,
+    parent_id,
+    page = 1,
+    limit = 10,
+  }) => {
     const offset = (page - 1) * limit;
     const filters = [`store_id = ?`, `status != 'deleted'`];
     const values = [storeId];
@@ -31,8 +38,8 @@ const categoryModel = {
     }
 
     if (parent_id !== undefined) {
-      filters.push(`parent_id ${parent_id === 'null' ? 'IS NULL' : '= ?'}`);
-      if (parent_id !== 'null') {
+      filters.push(`parent_id ${parent_id === "null" ? "IS NULL" : "= ?"}`);
+      if (parent_id !== "null") {
         values.push(parent_id);
       }
     }
@@ -42,7 +49,7 @@ const categoryModel = {
       values.push(`%${search}%`, `%${search}%`);
     }
 
-    const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
 
     const [categories] = await pool.query(
       `SELECT * FROM categories ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
@@ -60,8 +67,8 @@ const categoryModel = {
         total: count,
         page: Number(page),
         limit: Number(limit),
-        pages: Math.ceil(count / limit)
-      }
+        pages: Math.ceil(count / limit),
+      },
     };
   },
 
@@ -76,31 +83,61 @@ const categoryModel = {
 
   // ✅ Update Category
   updateCategory: async (id, data) => {
+    const fields = [];
+    const values = [];
+
+    // Only include fields that are provided in the data
+    if (data.name !== undefined) {
+      fields.push("name = ?");
+      values.push(data.name);
+    }
+
+    if (data.parent_id !== undefined) {
+      fields.push("parent_id = ?");
+      values.push(data.parent_id || null);
+    }
+
+    if (data.slug !== undefined) {
+      fields.push("slug = ?");
+      values.push(data.slug);
+    }
+
+    if (data.description !== undefined) {
+      fields.push("description = ?");
+      values.push(data.description);
+    }
+
+    if (data.image !== undefined) {
+      fields.push("image = ?");
+      values.push(data.image);
+    }
+
+    if (data.status !== undefined) {
+      fields.push("status = ?");
+      values.push(data.status);
+    }
+
+    if (fields.length === 0) {
+      return false; // Nothing to update
+    }
+
+    values.push(id);
+
     const [result] = await pool.query(
-      `UPDATE categories SET name = ?, parent_id = ?, slug = ?, description = ?, image = ?, status = ?
-       WHERE id = ?`,
-      [
-        data.name,
-        data.parent_id || null,
-        data.slug,
-        data.description || '',
-        data.image || '',
-        data.status,
-        id
-      ]
+      `UPDATE categories SET ${fields.join(", ")} WHERE id = ?`,
+      values
     );
+
     return result.affectedRows > 0;
   },
-
   // ✅ Delete Category (Soft Delete)
-  deleteCategory: async (id) => {
+  deleteCategory: async (id, storeId) => {
     const [result] = await pool.query(
-      `UPDATE categories SET status = 'deleted' WHERE id = ?`,
-      [id]
+      `UPDATE categories SET status = 'deleted' WHERE id = ? AND store_id = ?`,
+      [id, storeId]
     );
     return result.affectedRows > 0;
   },
-
   // ✅ Get all categories flat (for tree)
   getAllCategoriesForStore: async (storeId) => {
     const [categories] = await pool.query(
@@ -115,13 +152,13 @@ const categoryModel = {
     const categories = await categoryModel.getAllCategoriesForStore(storeId);
 
     const categoryMap = {};
-    categories.forEach(cat => {
+    categories.forEach((cat) => {
       categoryMap[cat.id] = { ...cat, children: [] };
     });
 
     const tree = [];
 
-    categories.forEach(cat => {
+    categories.forEach((cat) => {
       if (cat.parent_id) {
         if (categoryMap[cat.parent_id]) {
           categoryMap[cat.parent_id].children.push(categoryMap[cat.id]);
@@ -132,7 +169,7 @@ const categoryModel = {
     });
 
     return tree;
-  }
+  },
 };
 
 module.exports = categoryModel;
