@@ -118,8 +118,9 @@ const categoryController = {
     try {
       const id = req.params.id;
       const storeId = req.user.storeId;
-
+      console.log("Store ID fetch from Delete Category:", storeId);
       const category = await categoryModel.getCategoryById(id);
+      console.log("Store ID fetch from  Category ID:", id);
       if (!category)
         return res
           .status(404)
@@ -130,7 +131,7 @@ const categoryController = {
           .status(403)
           .json({ status: "error", message: "Unauthorized store access" });
 
-      const deleted = await categoryModel.deleteCategory(id);
+      const deleted = await categoryModel.deleteCategory(id, storeId);
       if (!deleted)
         return res
           .status(500)
