@@ -313,32 +313,27 @@ const productController = {
   },
 
   // ✅ Get All Products (Paginated, Filtered)
-  getAllProducts: async (req, res, next) => {
+  getAllProducts: async (req, res) => {
     try {
-      const user = req.user;
-      if (!user || !user.storeId) {
-        return res.status(400).json({
-          status: "error",
-          message: "Invalid user context. Store ID missing.",
-          errors: [],
-        });
+      const { role, storeId } = req.user;
+      if (!storeId) {
+        return res
+          .status(400)
+          .json({ status: "error", message: "Store ID missing in token" });
       }
 
-      const { storeId, role } = user;
-
-      // Pagination & filter parsing
       const page = parseInt(req.query.page) || 1;
       const limit = parseInt(req.query.limit) || 10;
       const offset = (page - 1) * limit;
+      const filters = {
+        name: req.query.name || null,
+      };
 
-      const filters = { ...req.query };
+      console.log(
+        `🔍 Fetching products for storeId: ${storeId}, page: ${page}, limit: ${limit}`
+      );
 
-      // Clean pagination params from filters
-      delete filters.page;
-      delete filters.limit;
-
-      // Fetch products and total count
-      const result = await productModel.getAllProducts(
+      const { products, totalItems } = await productModel.getAllProducts(
         storeId,
         role,
         filters,
@@ -346,28 +341,24 @@ const productController = {
         offset
       );
 
-      const responsePayload = {
-        products: result.products,
-        pagination: {
-          totalItems: result.totalItems,
-          totalPages: Math.ceil(result.totalItems / limit),
-          currentPage: page,
-          pageSize: limit,
-        },
-      };
-
       return res.status(200).json({
         status: "success",
         message: "Products fetched successfully",
-        data: responsePayload,
+        data: {
+          products,
+          pagination: {
+            totalItems,
+            totalPages: Math.ceil(totalItems / limit),
+            currentPage: page,
+            pageSize: limit,
+          },
+        },
       });
     } catch (error) {
-      console.error("❌ Error fetching products:", error.message);
-      return res.status(500).json({
-        status: "error",
-        message: "Internal server error",
-        errors: [],
-      });
+      console.error("❌ Error fetching products:", error);
+      return res
+        .status(500)
+        .json({ status: "error", message: "Failed to fetch products" });
     }
   },
 };

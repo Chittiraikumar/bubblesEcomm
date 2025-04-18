@@ -164,41 +164,85 @@ const productModel = {
   },
 
   // ✅ Get All Products (Pagination + Search + Filter)
-  getAllProducts: async (storeId, role, filters, limit, offset) => {
-    let whereClause = `WHERE p.store_id = ? AND p.is_deleted = 0`;
-    const values = [storeId];
+  getAllProducts: async (
+    storeId,
+    role,
+    filters = {},
+    limit = 10,
+    offset = 0
+  ) => {
+    try {
+      const values = [storeId];
+      let whereClause = `WHERE p.store_id = ?`;
 
-    if (filters.name) {
-      whereClause += ` AND p.name LIKE ?`;
-      values.push(`%${filters.name}%`);
+      if (filters.name) {
+        whereClause += ` AND p.name LIKE ?`;
+        values.push(`%${filters.name}%`);
+      }
+
+      const countQuery = `
+        SELECT COUNT(*) AS total
+        FROM products p
+        ${whereClause}
+      `;
+      const [countResult] = await pool.query(countQuery, values);
+      const totalItems = countResult[0].total;
+
+      const productQuery = `
+        SELECT p.id, p.uuid, p.name, p.description, p.status, p.category_id, p.vendor_id,
+               c.name AS category_name,
+               v.name AS vendor_name,
+               pm.url AS image_url
+        FROM products p
+        LEFT JOIN categories c ON p.category_id = c.id
+        LEFT JOIN vendors v ON p.vendor_id = v.id
+        LEFT JOIN product_media pm ON p.id = pm.product_id AND pm.is_primary = true AND pm.status != 'deleted'
+        ${whereClause}
+        ORDER BY p.created_at DESC
+        LIMIT ? OFFSET ?
+      `;
+
+      const [products] = await pool.query(productQuery, [
+        ...values,
+        limit,
+        offset,
+      ]);
+
+      const fullProducts = await Promise.all(
+        products.map(async (product, index) => {
+          const [variants] = await pool.query(
+            `SELECT sku, price, online_stock, offline_stock, weight
+           FROM product_variants
+           WHERE product_id = ? AND status != 'deleted'`,
+            [product.id]
+          );
+
+          const [attributes] = await pool.query(
+            `SELECT attribute_name, attribute_value, unit
+           FROM product_attributes
+           WHERE product_id = ? AND status != 'deleted'`,
+            [product.id]
+          );
+
+          console.log(`📦 [${index + 1}] Product ID: ${product.id}`);
+
+          return {
+            ...product,
+            variants,
+            attributes,
+          };
+        })
+      );
+
+      return {
+        products: fullProducts,
+        totalItems,
+      };
+    } catch (error) {
+      console.error("❌ Error in getAllProducts:", error);
+      throw error;
     }
-
-    // Add more filters here...
-
-    const countQuery = `
-    SELECT COUNT(*) as total
-    FROM products p
-    ${whereClause}
-  `;
-
-    const dataQuery = `
-    SELECT p.uuid, p.name, c.name AS category_name, v.name AS vendor_name
-    FROM products p
-    LEFT JOIN categories c ON p.category_id = c.id
-    LEFT JOIN vendors v ON p.vendor_id = v.id
-    ${whereClause}
-    ORDER BY p.created_at DESC
-    LIMIT ? OFFSET ?
-  `;
-
-    const [countResult] = await pool.query(countQuery, values);
-    const totalItems = countResult[0].total;
-
-    const [products] = await pool.query(dataQuery, [...values, limit, offset]);
-
-    return { products, totalItems };
   },
-
   getProductWithDetails: async (productId) => {
     const [rows] = await pool.query(
       `
