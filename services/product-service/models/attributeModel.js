@@ -24,24 +24,6 @@ const attributeModel = {
     );
     return attributes;
   },
-  getAttributeByName: async (productId, attributeName) => {
-    const [rows] = await pool.query(
-      `SELECT * FROM product_attributes 
-     WHERE product_id = ? AND attribute_name = ? AND status != 'deleted' 
-     LIMIT 1`,
-      [productId, attributeName]
-    );
-    return rows[0] || null;
-  },
-
-  // ✅ Get Attribute by ID
-  getAttributeById: async (id) => {
-    const [attributes] = await pool.query(
-      `SELECT * FROM product_attributes WHERE id = ?`,
-      [id]
-    );
-    return attributes[0] || null;
-  },
 
   // ✅ Update Attribute
   updateAttribute: async (id, data) => {
