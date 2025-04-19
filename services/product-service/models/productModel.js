@@ -141,7 +141,23 @@ const productModel = {
 
   getProductByUUID: async (uuid) => {
     const [rows] = await pool.query(
-      `SELECT * FROM products WHERE uuid = ? AND is_deleted = FALSE`,
+      `
+    SELECT 
+      p.id, p.uuid, p.name, p.slug, p.description, p.status, 
+      p.category_id, p.vendor_id, p.store_id, 
+      c.name AS category_name,
+      v.name AS vendor_name,
+      pm.url AS image_url
+    FROM products p
+    LEFT JOIN categories c ON p.category_id = c.id
+    LEFT JOIN vendors v ON p.vendor_id = v.id
+    LEFT JOIN product_media pm 
+      ON p.id = pm.product_id 
+     AND pm.is_primary = true 
+     AND pm.status != 'deleted'
+    WHERE p.uuid = ? AND p.is_deleted = FALSE
+    LIMIT 1
+    `,
       [uuid]
     );
     return rows[0] || null;

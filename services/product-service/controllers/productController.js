@@ -77,7 +77,7 @@ const productController = {
     }
   },
 
-  // ✅ Get Product by UUID
+  // ✅ Get Product by UUID (with consistent response format)
   getProductByUUID: async (req, res, next) => {
     try {
       const { uuid } = req.params;
@@ -94,9 +94,18 @@ const productController = {
         reviewModel.getReviewsByProductId(product.id, "approved"),
       ]);
 
-      res.status(200).json({
+      return res.status(200).json({
         status: "success",
-        data: { product, variants, attributes, media, reviews },
+        message: "Product fetched successfully",
+        data: {
+          product: {
+            ...product,
+            variants,
+            attributes,
+            media,
+            reviews,
+          },
+        },
       });
     } catch (error) {
       next(error);
