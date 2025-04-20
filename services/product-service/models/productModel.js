@@ -96,21 +96,19 @@ const productModel = {
   getProductByUUID: async (uuid) => {
     const [rows] = await pool.query(
       `SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status,
-              p.category_id, p.vendor_id, p.store_id,
+              p.category_id, p.vendor_id,
               c.name AS category_name,
-              v.name AS vendor_name,
-              pm.url AS image_url
+              v.name AS vendor_name
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        LEFT JOIN vendors v ON p.vendor_id = v.id
-       LEFT JOIN product_media pm ON p.id = pm.product_id AND pm.is_primary = true AND pm.status != 'deleted'
        WHERE p.uuid = ? AND p.is_deleted = FALSE
        LIMIT 1`,
       [uuid]
     );
     return rows[0] || null;
   },
-
+  // ✅ Only update name, description, status
   updateProduct: async (storeId, uuid, data) => {
     const connection = await pool.getConnection();
     await connection.beginTransaction();
@@ -128,13 +126,16 @@ const productModel = {
 
       const productId = existingRows[0].id;
 
-      // 2. Basic product field updates
+      // 2. Filter allowed fields
+      const allowedFields = ["name", "description", "status"];
       const fields = [];
       const values = [];
 
       for (const [key, value] of Object.entries(data)) {
-        fields.push(`${key} = ?`);
-        values.push(value);
+        if (allowedFields.includes(key)) {
+          fields.push(`${key} = ?`);
+          values.push(value);
+        }
       }
 
       if (fields.length > 0) {
@@ -144,6 +145,8 @@ const productModel = {
           )}, updated_at = NOW() WHERE id = ?`,
           [...values, productId]
         );
+      } else {
+        console.log("✅ No allowed product fields to update.");
       }
 
       await connection.commit();
@@ -165,10 +168,18 @@ const productModel = {
   },
 
   // ✅ Delete Product (Soft delete recommended)
-  deleteProduct: async (id) => {
+  delete: async (id) => {
     const [result] = await pool.query(`DELETE FROM products WHERE id = ?`, [
       id,
     ]);
+    return result.affectedRows > 0;
+  },
+  // Soft delete the product by setting deleted_at
+  deleteProduct: async (id) => {
+    const [result] = await pool.query(
+      `UPDATE products SET deleted_at = NOW(), is_deleted = true WHERE id = ?`,
+      [id]
+    );
     return result.affectedRows > 0;
   },
 
@@ -198,14 +209,12 @@ const productModel = {
       const totalItems = countResult[0].total;
 
       const productQuery = `
-        SELECT p.id, p.uuid, p.name, p.description, p.status, p.category_id, p.vendor_id,
+             SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
                c.name AS category_name,
-               v.name AS vendor_name,
-               pm.url AS image_url
+               v.name AS vendor_name
         FROM products p
         LEFT JOIN categories c ON p.category_id = c.id
         LEFT JOIN vendors v ON p.vendor_id = v.id
-        LEFT JOIN product_media pm ON p.id = pm.product_id AND pm.is_primary = true AND pm.status != 'deleted'
         ${whereClause}
         ORDER BY p.created_at DESC
         LIMIT ? OFFSET ?
@@ -220,7 +229,7 @@ const productModel = {
       const fullProducts = await Promise.all(
         products.map(async (product, index) => {
           const [variants] = await pool.query(
-            `SELECT id, sku, price, online_stock, offline_stock, weight
+            `SELECT id, sku, price, weight
    FROM product_variants
    WHERE product_id = ? AND status != 'deleted'`,
             [product.id]

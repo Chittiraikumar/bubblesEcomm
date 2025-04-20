@@ -118,7 +118,7 @@ const productController = {
     }
   },
 
-  // ✅ Update Product
+  // ✅ Update Product (Only name, description, status)
   updateProduct: async (req, res, next) => {
     try {
       const { uuid } = req.params;
@@ -137,93 +137,13 @@ const productController = {
         updateFields.name = product.name;
       if (product.description && product.description !== oldProduct.description)
         updateFields.description = product.description;
-      if (product.category_id && product.category_id !== oldProduct.category_id)
-        updateFields.category_id = product.category_id;
-      if (product.slug && product.slug !== oldProduct.slug)
-        updateFields.slug = product.slug;
+      if (product.status && product.status !== oldProduct.status)
+        updateFields.status = product.status;
 
       if (Object.keys(updateFields).length > 0) {
         await productModel.updateProduct(storeId, uuid, updateFields);
       } else {
         console.log("✅ No product fields to update.");
-      }
-
-      if (!oldProduct.id) {
-        console.error("❌ Error: oldProduct.id is missing!");
-        return;
-      } else {
-        console.log("✅ oldProduct ID:", oldProduct.id);
-      }
-
-      // 🔁 Variants and Attributes
-      for (const variant of variants) {
-        let variantId;
-        const existingVariant = await variantModel.getVariantBySKU(
-          oldProduct.id,
-          variant.sku
-        );
-
-        if (existingVariant) {
-          await variantModel.updateVariant(existingVariant.id, variant);
-          variantId = existingVariant.id;
-        } else {
-          const newVariant = await variantModel.createVariant({
-            ...variant,
-            product_id: oldProduct.id,
-          });
-          variantId = newVariant.variantId;
-        }
-
-        // 🔁 Attributes for this variant
-        if (variant.attributes) {
-          for (const attr of variant.attributes) {
-            const existingAttr =
-              await attributeModel.getAttributeByVariantIdAndName(
-                variantId,
-                attr.attribute_name
-              );
-
-            if (existingAttr) {
-              await attributeModel.updateAttribute(existingAttr.id, attr);
-            } else {
-              await attributeModel.createAttribute({
-                ...attr,
-                variant_id: variantId,
-              });
-            }
-          }
-        }
-      }
-
-      // 🔁 Media Handling
-      const existingMediaList = await mediaModel.getAllMediaURLsByProductId(
-        oldProduct.id
-      );
-      const existingURLs = existingMediaList.map((m) => m.url);
-      const newURLs = media.map((m) => m.url);
-
-      for (const existing of existingMediaList) {
-        if (!newURLs.includes(existing.url)) {
-          await mediaModel.softDeleteMedia(existing.id);
-        }
-      }
-
-      for (const m of media) {
-        if (!m.url) continue;
-        const existing = await mediaModel.getMediaByURL(oldProduct.id, m.url);
-
-        if (existing) {
-          if (existing.status === "deleted") {
-            await mediaModel.updateMedia(existing.id, {
-              ...m,
-              status: "active",
-            });
-          } else {
-            await mediaModel.updateMedia(existing.id, m);
-          }
-        } else {
-          await mediaModel.createMedia({ ...m, product_id: oldProduct.id });
-        }
       }
 
       await historyModel.logHistory({
@@ -247,24 +167,34 @@ const productController = {
   // ✅ Delete Product
   deleteProduct: async (req, res, next) => {
     try {
-      const { id } = req.params;
+      const { uuid } = req.params;
       const { id: userId } = req.user;
 
-      const product = await productModel.getProductById(id);
-      if (!product)
+      const product = await productModel.getProductByUUID(uuid);
+      if (!product || !product.id)
         return res
           .status(404)
           .json(formatResponse("error", "Product not found"));
 
+      const productId = product.id;
+      console.log("Product ID:", productId); // Debugging line
+      const variants = await variantModel.getVariantsByProductId(productId);
+      console.log(
+        "Deleted attributes for variants:",
+        variants.map((v) => v.id)
+      );
       await Promise.all([
-        variantModel.deleteAllVariantsByProductId(id),
-        attributeModel.deleteAllAttributesByProductId(id),
-        mediaModel.deleteAllMediaByProductId(id),
-        productModel.deleteProduct(id),
+        variantModel.deleteAllVariantsByProductId(productId),
+        attributeModel.softDeleteAllAttributesByVariantIds(
+          variants.map((v) => v.id)
+          // Debugging line
+        ),
+        mediaModel.softDeleteMedia(productId),
+        productModel.deleteProduct(productId), // ⬅️ now soft delete
       ]);
 
       await historyModel.logHistory({
-        product_id: id,
+        product_id: productId,
         action: "deleted",
         changed_by: userId,
         changes: { deleted: product },

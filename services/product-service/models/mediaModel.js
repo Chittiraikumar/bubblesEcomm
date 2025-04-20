@@ -87,7 +87,7 @@ const mediaModel = {
   // ✅ Soft delete media
   softDeleteMedia: async (id) => {
     const [result] = await pool.query(
-      `UPDATE product_media SET status = 'deleted' WHERE id = ?`,
+      `UPDATE product_media SET status = 'deleted' WHERE product_id = ?`,
       [id]
     );
     return result.affectedRows > 0;

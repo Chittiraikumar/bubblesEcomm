@@ -182,14 +182,15 @@ CREATE TABLE product_variants (
   product_id INT NOT NULL,
   sku VARCHAR(100) UNIQUE NOT NULL,
   price DECIMAL(10, 2) NOT NULL,
-  online_stock INT DEFAULT 0,
-  offline_stock INT DEFAULT 0,
   weight DECIMAL(10, 2) DEFAULT 0,
   status ENUM('active', 'inactive', 'deleted') DEFAULT 'active',
+  deleted_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (product_id) REFERENCES products(id)
+  FOREIGN KEY (product_id) REFERENCES products(id),
+  INDEX (product_id)
 );
+
 
 -- ========================================
 -- PRODUCT ATTRIBUTES TABLE
@@ -231,12 +232,15 @@ CREATE TABLE product_inventory (
   store_type ENUM('online', 'offline') DEFAULT 'online',
   stock_in INT DEFAULT 0,
   stock_out INT DEFAULT 0,
-  current_stock INT DEFAULT 0,
+  transaction_type ENUM('restock', 'sale', 'return', 'damage') DEFAULT 'restock',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (product_id) REFERENCES products(id),
-  FOREIGN KEY (variant_id) REFERENCES product_variants(id)
+  FOREIGN KEY (variant_id) REFERENCES product_variants(id),
+  INDEX (product_id),
+  INDEX (variant_id)
 );
+
 
 -- ========================================
 -- PRODUCT HISTORY TABLE

@@ -65,6 +65,13 @@ const attributeModel = {
     );
     return result.affectedRows > 0;
   },
+  softDeleteAllAttributesByVariantIds: async (variantIds) => {
+    if (variantIds.length === 0) return;
+    await pool.query(
+      `UPDATE product_attributes SET status = 'deleted' WHERE variant_id IN (?)`,
+      [variantIds]
+    );
+  },
 
   deleteAllAttributesByVariantId: async (variantId) => {
     const [result] = await pool.query(

@@ -5,14 +5,12 @@ const variantModel = {
   createVariant: async (data) => {
     const [result] = await pool.query(
       `INSERT INTO product_variants 
-     (product_id, sku, price, online_stock, offline_stock, weight, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+     (product_id, sku, price, weight, status)
+     VALUES (?, ?, ?, ?, ?)`,
       [
         data.product_id,
         data.sku,
         data.price ?? 0,
-        data.online_stock ?? 0,
-        data.offline_stock ?? 0,
         data.weight ?? 0,
         data.status ?? "active",
       ]
@@ -58,14 +56,7 @@ const variantModel = {
     const fields = [];
     const values = [];
 
-    for (const key of [
-      "sku",
-      "price",
-      "online_stock",
-      "offline_stock",
-      "weight",
-      "status",
-    ]) {
+    for (const key of ["sku", "price", "weight", "status"]) {
       if (data[key] !== undefined) {
         fields.push(`${key} = ?`);
         values.push(data[key]);
