@@ -1,12 +1,11 @@
+// ✅ productModel.js
 const pool = require("../database/db-config");
 const { v4: uuidv4 } = require("uuid");
 
 const productModel = {
-  // ✅ Create Product
   createProduct: async ({
     productData,
     variants = [],
-    attributes = [],
     media = [],
     createdBy,
   }) => {
@@ -15,11 +14,9 @@ const productModel = {
       await connection.beginTransaction();
 
       const productUUID = uuidv4();
-
-      // 1. Create product
       const [productResult] = await connection.query(
         `INSERT INTO products (uuid, store_id, vendor_id, category_id, name, slug, description, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           productUUID,
           productData.store_id,
@@ -31,13 +28,14 @@ const productModel = {
           productData.status || "draft",
         ]
       );
+
       const productId = productResult.insertId;
 
-      // 2. Add variants
+      // 🔁 Add variants with their attributes
       for (const variant of variants) {
-        await connection.query(
+        const [variantResult] = await connection.query(
           `INSERT INTO product_variants (product_id, sku, price, online_stock, offline_stock)
-         VALUES (?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?)`,
           [
             productId,
             variant.sku,
@@ -46,45 +44,46 @@ const productModel = {
             variant.offline_stock || 0,
           ]
         );
+
+        const variantId = variantResult.insertId;
+        const attributes = variant.attributes || [];
+
+        for (const attr of attributes) {
+          await connection.query(
+            `INSERT INTO product_attributes (variant_id, attribute_name, attribute_value, unit)
+             VALUES (?, ?, ?, ?)`,
+            [
+              variantId,
+              attr.attribute_name,
+              attr.attribute_value,
+              attr.unit || null,
+            ]
+          );
+        }
       }
 
-      // 3. Add attributes
-      for (const attr of attributes) {
-        await connection.query(
-          `INSERT INTO product_attributes (product_id, attribute_name, attribute_value, unit)
-         VALUES (?, ?, ?, ?)`,
-          [
-            productId,
-            attr.attribute_name,
-            attr.attribute_value,
-            attr.unit || null,
-          ]
-        );
-      }
-
-      // 4. Add media
+      // 🖼️ Add media
       for (let i = 0; i < media.length; i++) {
         const m = media[i];
         await connection.query(
           `INSERT INTO product_media (product_id, url, type, is_primary)
-         VALUES (?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?)`,
           [productId, m.url, m.type || "image", m.is_primary || i === 0]
         );
       }
 
-      // 5. Insert product history
+      // 📜 Add product history
       await connection.query(
         `INSERT INTO product_history (product_id, action, changed_by, changes)
-       VALUES (?, 'created', ?, ?)`,
+         VALUES (?, 'created', ?, ?)`,
         [
           productId,
           createdBy,
-          JSON.stringify({ product: productData, variants, attributes, media }),
+          JSON.stringify({ product: productData, variants, media }),
         ]
       );
 
       await connection.commit();
-
       return { productId, uuid: productUUID };
     } catch (error) {
       await connection.rollback();
@@ -92,6 +91,24 @@ const productModel = {
     } finally {
       connection.release();
     }
+  },
+
+  getProductByUUID: async (uuid) => {
+    const [rows] = await pool.query(
+      `SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status,
+              p.category_id, p.vendor_id, p.store_id,
+              c.name AS category_name,
+              v.name AS vendor_name,
+              pm.url AS image_url
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN vendors v ON p.vendor_id = v.id
+       LEFT JOIN product_media pm ON p.id = pm.product_id AND pm.is_primary = true AND pm.status != 'deleted'
+       WHERE p.uuid = ? AND p.is_deleted = FALSE
+       LIMIT 1`,
+      [uuid]
+    );
+    return rows[0] || null;
   },
 
   updateProduct: async (storeId, uuid, data) => {
@@ -137,30 +154,6 @@ const productModel = {
     } finally {
       connection.release();
     }
-  },
-
-  getProductByUUID: async (uuid) => {
-    const [rows] = await pool.query(
-      `
-    SELECT 
-      p.id, p.uuid, p.name, p.slug, p.description, p.status, 
-      p.category_id, p.vendor_id, p.store_id, 
-      c.name AS category_name,
-      v.name AS vendor_name,
-      pm.url AS image_url
-    FROM products p
-    LEFT JOIN categories c ON p.category_id = c.id
-    LEFT JOIN vendors v ON p.vendor_id = v.id
-    LEFT JOIN product_media pm 
-      ON p.id = pm.product_id 
-     AND pm.is_primary = true 
-     AND pm.status != 'deleted'
-    WHERE p.uuid = ? AND p.is_deleted = FALSE
-    LIMIT 1
-    `,
-      [uuid]
-    );
-    return rows[0] || null;
   },
 
   // ✅ Get Product by ID
@@ -227,16 +220,16 @@ const productModel = {
       const fullProducts = await Promise.all(
         products.map(async (product, index) => {
           const [variants] = await pool.query(
-            `SELECT sku, price, online_stock, offline_stock, weight
-           FROM product_variants
-           WHERE product_id = ? AND status != 'deleted'`,
+            `SELECT id, sku, price, online_stock, offline_stock, weight
+   FROM product_variants
+   WHERE product_id = ? AND status != 'deleted'`,
             [product.id]
           );
 
           const [attributes] = await pool.query(
             `SELECT attribute_name, attribute_value, unit
            FROM product_attributes
-           WHERE product_id = ? AND status != 'deleted'`,
+           WHERE variant_id = ? AND status != 'deleted'`,
             [product.id]
           );
 
@@ -245,6 +238,7 @@ const productModel = {
           return {
             ...product,
             variants,
+
             attributes,
           };
         })

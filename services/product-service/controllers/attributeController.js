@@ -19,12 +19,12 @@ const attributeController = {
     }
   },
 
-  // ✅ Get Attributes by Product ID
-  getAttributesByProductId: async (req, res) => {
+  // ✅ Get Attributes by Variant ID
+  getAttributesByVariantId: async (req, res) => {
     try {
-      const productId = req.params.productId;
-      const attributes = await attributeModel.getAttributesByProductId(
-        productId
+      const variantId = req.params.variantId;
+      const attributes = await attributeModel.getAttributesByVariantId(
+        variantId
       );
       res.status(200).json({ status: "success", data: attributes });
     } catch (error) {
@@ -42,9 +42,6 @@ const attributeController = {
       const data = req.body;
 
       const updated = await attributeModel.updateAttribute(id, data);
-      console.log("Updated:", updated);
-      console.log("Data:", data);
-      console.log("ID:", id);
       if (!updated) {
         return res
           .status(404)

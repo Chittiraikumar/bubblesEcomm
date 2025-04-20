@@ -6,25 +6,31 @@ const {
   verifyPermission,
 } = require("../../../shared/middlewares/verifyPermission");
 
-// ✅ CRUD Routes for products
+// ✅ Create Attribute for Variant
 router.post(
   "/",
   verifyToken,
   verifyPermission("products", "create"),
   attributeController.createAttribute
 );
+
+// ✅ Get Attributes by Variant ID
 router.get(
-  "/product/:productId",
+  "/variant/:variantId",
   verifyToken,
   verifyPermission("products", "view"),
-  attributeController.getAttributesByProductId
+  attributeController.getAttributesByVariantId
 );
+
+// ✅ Update Attribute by ID
 router.put(
   "/:id",
   verifyToken,
   verifyPermission("products", "edit"),
   attributeController.updateAttribute
 );
+
+// ✅ Delete Attribute by ID
 router.delete(
   "/:id",
   verifyToken,

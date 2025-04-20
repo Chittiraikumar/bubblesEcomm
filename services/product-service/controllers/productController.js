@@ -1,11 +1,12 @@
+// ✅ productController.js
 const productModel = require("../models/productModel");
 const variantModel = require("../models/variantModel");
 const attributeModel = require("../models/attributeModel");
 const mediaModel = require("../models/mediaModel");
 const reviewModel = require("../models/reviewModel");
-const historyModel = require("../models/historyModel");
 const vendorModel = require("../models/vendorModel");
 const categoryModel = require("../models/categoryModel");
+const historyModel = require("../models/historyModel");
 const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
@@ -77,63 +78,58 @@ const productController = {
     }
   },
 
-  // ✅ Get Product by UUID (with consistent response format)
+  // ✅ Get Product by UUID
   getProductByUUID: async (req, res, next) => {
     try {
       const { uuid } = req.params;
       const product = await productModel.getProductByUUID(uuid);
       if (!product)
-        throw Object.assign(new Error("Product not found"), {
-          statusCode: 404,
-        });
+        return res
+          .status(404)
+          .json(formatResponse("error", "Product not found"));
 
-      const [variants, attributes, media, reviews] = await Promise.all([
-        variantModel.getVariantsByProductId(product.id),
-        attributeModel.getAttributesByProductId(product.id),
+      const variants = await variantModel.getVariantsByProductId(product.id);
+      const variantsWithAttributes = await Promise.all(
+        variants.map(async (variant) => {
+          const attributes = await attributeModel.getAttributesByVariantId(
+            variant.id
+          );
+          return { ...variant, attributes };
+        })
+      );
+
+      const [media, reviews] = await Promise.all([
         mediaModel.getMediaByProductId(product.id),
         reviewModel.getReviewsByProductId(product.id, "approved"),
       ]);
 
-      return res.status(200).json({
-        status: "success",
-        message: "Product fetched successfully",
-        data: {
+      res.status(200).json(
+        formatResponse("success", "Product fetched successfully", {
           product: {
             ...product,
-            variants,
-            attributes,
+            variants: variantsWithAttributes,
             media,
             reviews,
           },
-        },
-      });
+        })
+      );
     } catch (error) {
       next(error);
     }
   },
 
+  // ✅ Update Product
   updateProduct: async (req, res, next) => {
     try {
       const { uuid } = req.params;
-      if (!uuid) {
-        return res
-          .status(400)
-          .json({ status: "error", message: "Product UUID is required" });
-      }
-
-      const {
-        product = {},
-        variants = [],
-        attributes = [],
-        media = [],
-      } = req.body;
+      const { product = {}, variants = [], media = [] } = req.body;
       const { id: userId, storeId } = req.user;
 
       const oldProduct = await productModel.getProductByUUID(uuid);
       if (!oldProduct) {
         return res
           .status(404)
-          .json({ status: "error", message: "Product not found" });
+          .json(formatResponse("error", "Product not found"));
       }
 
       const updateFields = {};
@@ -141,8 +137,6 @@ const productController = {
         updateFields.name = product.name;
       if (product.description && product.description !== oldProduct.description)
         updateFields.description = product.description;
-      if (product.price && product.price !== oldProduct.price)
-        updateFields.price = product.price;
       if (product.category_id && product.category_id !== oldProduct.category_id)
         updateFields.category_id = product.category_id;
       if (product.slug && product.slug !== oldProduct.slug)
@@ -161,130 +155,92 @@ const productController = {
         console.log("✅ oldProduct ID:", oldProduct.id);
       }
 
-      // ✅ Update or Create Variants Based on SKU
+      // 🔁 Variants and Attributes
       for (const variant of variants) {
-        if (variant.sku) {
-          const existingVariant = await variantModel.getVariantBySKU(
-            oldProduct.id,
-            variant.sku
-          );
+        let variantId;
+        const existingVariant = await variantModel.getVariantBySKU(
+          oldProduct.id,
+          variant.sku
+        );
 
-          if (existingVariant) {
-            await variantModel.updateVariant(existingVariant.id, {
-              price: variant.price ?? existingVariant.price,
-              online_stock:
-                variant.online_stock ?? existingVariant.online_stock,
-              offline_stock:
-                variant.offline_stock ?? existingVariant.offline_stock ?? 0, // Optional
-              weight: variant.weight ?? existingVariant.weight ?? 0, // Optional
-              status: variant.status ?? existingVariant.status ?? "active",
-            });
-          } else {
-            await variantModel.createVariant({
-              product_id: oldProduct.id,
-              sku: variant.sku,
-              price: variant.price ?? 0,
-              online_stock: variant.online_stock ?? 0,
-              offline_stock: variant.offline_stock ?? 0,
-              weight: variant.weight ?? 0,
-              status: variant.status ?? "active",
-            });
+        if (existingVariant) {
+          await variantModel.updateVariant(existingVariant.id, variant);
+          variantId = existingVariant.id;
+        } else {
+          const newVariant = await variantModel.createVariant({
+            ...variant,
+            product_id: oldProduct.id,
+          });
+          variantId = newVariant.variantId;
+        }
+
+        // 🔁 Attributes for this variant
+        if (variant.attributes) {
+          for (const attr of variant.attributes) {
+            const existingAttr =
+              await attributeModel.getAttributeByVariantIdAndName(
+                variantId,
+                attr.attribute_name
+              );
+
+            if (existingAttr) {
+              await attributeModel.updateAttribute(existingAttr.id, attr);
+            } else {
+              await attributeModel.createAttribute({
+                ...attr,
+                variant_id: variantId,
+              });
+            }
           }
         }
       }
 
-      // ✅ Update Attributes
-      for (const attr of attributes) {
-        if (attr.attribute_name) {
-          const existingAttr = await attributeModel.getAttributeByName(
-            oldProduct.id,
-            attr.attribute_name
-          );
-
-          if (existingAttr) {
-            await attributeModel.updateAttribute(existingAttr.id, {
-              attribute_value: attr.attribute_value,
-              unit: attr.unit,
-            });
-          } else {
-            await attributeModel.createAttribute({
-              ...attr,
-              product_id: oldProduct.id,
-            });
-          }
-        }
-      }
-
-      // ✅ Update Media
-      // Fetch existing media for the product
+      // 🔁 Media Handling
       const existingMediaList = await mediaModel.getAllMediaURLsByProductId(
         oldProduct.id
       );
       const existingURLs = existingMediaList.map((m) => m.url);
       const newURLs = media.map((m) => m.url);
 
-      // 🌀 Soft delete removed media
       for (const existing of existingMediaList) {
         if (!newURLs.includes(existing.url)) {
           await mediaModel.softDeleteMedia(existing.id);
         }
       }
 
-      // 🛠 Create or Update Media
-      for (const mediaItem of media) {
-        if (!mediaItem.url) continue;
+      for (const m of media) {
+        if (!m.url) continue;
+        const existing = await mediaModel.getMediaByURL(oldProduct.id, m.url);
 
-        const existingMedia = await mediaModel.getMediaByURL(
-          oldProduct.id,
-          mediaItem.url
-        );
-
-        if (existingMedia) {
-          // ✅ Reactivate media if it was previously soft-deleted
-          if (existingMedia.status === "deleted") {
-            await mediaModel.updateMedia(existingMedia.id, {
-              ...mediaItem,
+        if (existing) {
+          if (existing.status === "deleted") {
+            await mediaModel.updateMedia(existing.id, {
+              ...m,
               status: "active",
             });
           } else {
-            // ✅ Optionally update type/is_primary
-            await mediaModel.updateMedia(existingMedia.id, {
-              ...mediaItem,
-            });
+            await mediaModel.updateMedia(existing.id, m);
           }
         } else {
-          // ✅ Create new media
-          await mediaModel.createMedia({
-            ...mediaItem,
-            product_id: oldProduct.id,
-          });
+          await mediaModel.createMedia({ ...m, product_id: oldProduct.id });
         }
       }
 
-      // ✅ Log product update history
-      if (
-        Object.keys(updateFields).length > 0 ||
-        variants.length > 0 ||
-        attributes.length > 0 ||
-        media.length > 0
-      ) {
-        await historyModel.logHistory({
-          product_id: oldProduct.id,
-          action: "updated",
-          changed_by: userId,
-          changes: {
-            before: oldProduct,
-            after: { ...oldProduct, ...updateFields },
-          },
-        });
-      }
+      await historyModel.logHistory({
+        product_id: oldProduct.id,
+        action: "updated",
+        changed_by: userId,
+        changes: {
+          before: oldProduct,
+          after: { ...oldProduct, ...updateFields },
+        },
+      });
 
-      return res
+      res
         .status(200)
-        .json({ status: "success", message: "Product updated successfully" });
+        .json(formatResponse("success", "Product updated successfully"));
     } catch (error) {
-      console.error("❌ Update Product Error:", error);
-      return next(error);
+      next(error);
     }
   },
 
@@ -298,7 +254,7 @@ const productController = {
       if (!product)
         return res
           .status(404)
-          .json({ status: "error", message: "Product not found" });
+          .json(formatResponse("error", "Product not found"));
 
       await Promise.all([
         variantModel.deleteAllVariantsByProductId(id),
@@ -313,34 +269,28 @@ const productController = {
         changed_by: userId,
         changes: { deleted: product },
       });
+
       res
         .status(200)
-        .json({ status: "success", message: "Product deleted successfully" });
+        .json(formatResponse("success", "Product deleted successfully"));
     } catch (error) {
       next(error);
     }
   },
 
-  // ✅ Get All Products (Paginated, Filtered)
+  // ✅ Get All Products
   getAllProducts: async (req, res) => {
     try {
       const { role, storeId } = req.user;
-      if (!storeId) {
+      if (!storeId)
         return res
           .status(400)
-          .json({ status: "error", message: "Store ID missing in token" });
-      }
+          .json(formatResponse("error", "Store ID missing in token"));
 
       const page = parseInt(req.query.page) || 1;
       const limit = parseInt(req.query.limit) || 10;
       const offset = (page - 1) * limit;
-      const filters = {
-        name: req.query.name || null,
-      };
-
-      console.log(
-        `🔍 Fetching products for storeId: ${storeId}, page: ${page}, limit: ${limit}`
-      );
+      const filters = { name: req.query.name || null };
 
       const { products, totalItems } = await productModel.getAllProducts(
         storeId,
@@ -350,10 +300,8 @@ const productController = {
         offset
       );
 
-      return res.status(200).json({
-        status: "success",
-        message: "Products fetched successfully",
-        data: {
+      return res.status(200).json(
+        formatResponse("success", "Products fetched successfully", {
           products,
           pagination: {
             totalItems,
@@ -361,13 +309,10 @@ const productController = {
             currentPage: page,
             pageSize: limit,
           },
-        },
-      });
+        })
+      );
     } catch (error) {
-      console.error("❌ Error fetching products:", error);
-      return res
-        .status(500)
-        .json({ status: "error", message: "Failed to fetch products" });
+      res.status(500).json(formatResponse("error", "Failed to fetch products"));
     }
   },
 };

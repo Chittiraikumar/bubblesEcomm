@@ -1,13 +1,13 @@
 const pool = require("../database/db-config");
 
 const attributeModel = {
-  // ✅ Create Attribute
+  // ✅ Create Attribute for Variant
   createAttribute: async (data) => {
     const [result] = await pool.query(
-      `INSERT INTO product_attributes (product_id, attribute_name, attribute_value, unit)
+      `INSERT INTO product_attributes (variant_id, attribute_name, attribute_value, unit)
        VALUES (?, ?, ?, ?)`,
       [
-        data.product_id,
+        data.variant_id,
         data.attribute_name,
         data.attribute_value,
         data.unit || null,
@@ -16,11 +16,11 @@ const attributeModel = {
     return { attributeId: result.insertId };
   },
 
-  // ✅ Get Attributes by Product ID
-  getAttributesByProductId: async (productId) => {
+  // ✅ Get Attributes by Variant ID
+  getAttributesByVariantId: async (variantId) => {
     const [attributes] = await pool.query(
-      `SELECT * FROM product_attributes WHERE product_id = ?`,
-      [productId]
+      `SELECT * FROM product_attributes WHERE variant_id = ?`,
+      [variantId]
     );
     return attributes;
   },
@@ -66,10 +66,10 @@ const attributeModel = {
     return result.affectedRows > 0;
   },
 
-  deleteAllAttributesByProductId: async (productId) => {
+  deleteAllAttributesByVariantId: async (variantId) => {
     const [result] = await pool.query(
-      `DELETE FROM product_attributes WHERE product_id = ?`,
-      [productId]
+      `DELETE FROM product_attributes WHERE variant_id = ?`,
+      [variantId]
     );
     return result.affectedRows;
   },
