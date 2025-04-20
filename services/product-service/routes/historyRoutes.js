@@ -2,33 +2,44 @@ const express = require("express");
 const router = express.Router();
 const historyController = require("../controllers/historyController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
-const { verifyPermission } = require("../../../shared/middlewares/verifyPermission");
+const {
+  verifyPermission,
+} = require("../../../shared/middlewares/verifyPermission");
 
 // ✅ View product history (admin only)
-router.get("/product/:productId", verifyToken, verifyPermission("history", "view"), historyController.getHistoryByProductId);
-router.get("/:id", verifyToken, verifyPermission("history", "view"), historyController.getHistoryById);
+router.get(
+  "/product/:productId",
+  verifyToken,
+  verifyPermission("products", "view"),
+  historyController.getHistoryByProductId
+);
+router.get(
+  "/:id",
+  verifyToken,
+  verifyPermission("products", "view"),
+  historyController.getHistoryById
+);
 
 // ✅ Rollback Product to Previous Version (Admin only)
 router.post(
-    "/rollback/:id",
-    verifyToken,
-    verifyPermission("history", "rollback"),
-    historyController.rollbackProduct
-  );
+  "/rollback/:id",
+  verifyToken,
+  verifyPermission("products", "rollback"),
+  historyController.rollbackProduct
+);
 // ✅ Bulk rollback multiple products (Admin only)
 router.post(
-    "/bulk-rollback",
-    verifyToken,
-    verifyPermission("history", "rollback"),
-    historyController.rollbackMultipleProducts
-  );
+  "/bulk-rollback",
+  verifyToken,
+  verifyPermission("products", "rollback"),
+  historyController.rollbackMultipleProducts
+);
 
-  router.post(
-    "/rollback/version/:productId/:version",
-    verifyToken,
-    verifyPermission("history", "rollback"),
-    historyController.rollbackToVersion
-  );
-  
+router.post(
+  "/rollback/version/:productId/:version",
+  verifyToken,
+  verifyPermission("products", "rollback"),
+  historyController.rollbackToVersion
+);
 
 module.exports = router;
