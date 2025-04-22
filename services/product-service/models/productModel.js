@@ -193,7 +193,7 @@ const productModel = {
   ) => {
     try {
       const values = [storeId];
-      let whereClause = `WHERE p.store_id = ?`;
+      let whereClause = `WHERE p.store_id = ? AND p.is_deleted = 0`;
 
       if (filters.name) {
         whereClause += ` AND p.name LIKE ?`;
@@ -201,57 +201,75 @@ const productModel = {
       }
 
       const countQuery = `
-        SELECT COUNT(*) AS total
-        FROM products p
-        ${whereClause}
-      `;
+      SELECT COUNT(*) AS total
+      FROM products p
+      ${whereClause}
+    `;
       const [countResult] = await pool.query(countQuery, values);
       const totalItems = countResult[0].total;
 
       const productQuery = `
-             SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
-               c.name AS category_name,
-               v.name AS vendor_name
-        FROM products p
-        LEFT JOIN categories c ON p.category_id = c.id
-        LEFT JOIN vendors v ON p.vendor_id = v.id
-        ${whereClause}
-        ORDER BY p.created_at DESC
-        LIMIT ? OFFSET ?
-      `;
+      SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
+             c.name AS category_name,
+             v.name AS vendor_name
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      LEFT JOIN vendors v ON p.vendor_id = v.id
+      ${whereClause}
+      ORDER BY p.created_at DESC
+      LIMIT ? OFFSET ?
+    `;
 
       const [products] = await pool.query(productQuery, [
         ...values,
         limit,
         offset,
       ]);
+      if (products.length === 0) return { products: [], totalItems };
 
-      const fullProducts = await Promise.all(
-        products.map(async (product, index) => {
-          const [variants] = await pool.query(
-            `SELECT id, sku, price, weight
-   FROM product_variants
-   WHERE product_id = ? AND status != 'deleted'`,
-            [product.id]
-          );
+      const productIds = products.map((p) => p.id);
 
-          const [attributes] = await pool.query(
-            `SELECT attribute_name, attribute_value, unit
-           FROM product_attributes
-           WHERE variant_id = ? AND status != 'deleted'`,
-            [product.id]
-          );
-
-          console.log(`📦 [${index + 1}] Product ID: ${product.id}`);
-
-          return {
-            ...product,
-            variants,
-
-            attributes,
-          };
-        })
+      // ✅ Batch fetch variants
+      const [variants] = await pool.query(
+        `SELECT id, product_id, sku, price, weight
+       FROM product_variants
+       WHERE product_id IN (?) AND status != 'deleted'`,
+        [productIds]
       );
+
+      const variantIds = variants.map((v) => v.id);
+
+      // ✅ Batch fetch attributes
+      const [attributes] = variantIds.length
+        ? await pool.query(
+            `SELECT variant_id, attribute_name, attribute_value, unit
+           FROM product_attributes
+           WHERE variant_id IN (?) AND status != 'deleted'`,
+            [variantIds]
+          )
+        : [[]];
+
+      // 🧩 Group attributes by variant_id
+      const attrMap = {};
+      attributes.forEach((attr) => {
+        if (!attrMap[attr.variant_id]) attrMap[attr.variant_id] = [];
+        attrMap[attr.variant_id].push(attr);
+      });
+
+      // 🧩 Group variants by product_id and attach attributes
+      const variantMap = {};
+      variants.forEach((variant) => {
+        variant.attributes = attrMap[variant.id] || [];
+        if (!variantMap[variant.product_id])
+          variantMap[variant.product_id] = [];
+        variantMap[variant.product_id].push(variant);
+      });
+
+      // 🔁 Attach variants to each product
+      const fullProducts = products.map((product) => ({
+        ...product,
+        variants: variantMap[product.id] || [],
+      }));
 
       return {
         products: fullProducts,
@@ -262,13 +280,14 @@ const productModel = {
       throw error;
     }
   },
+
   getProductWithDetails: async (productId) => {
     const [rows] = await pool.query(
       `
     SELECT 
       p.uuid AS product_uuid,
       p.name AS product_name,
-      s.store_name AS store_name,
+      s.name AS store_name,
       v.name AS vendor_name,
       c.name AS category_name,
       (
@@ -279,7 +298,7 @@ const productModel = {
         LIMIT 1
       ) AS image_url
     FROM products p
-    LEFT JOIN pm2_bubbles_ecomm_store_db.stores s ON p.store_id = s.id
+    LEFT JOIN stores s ON p.store_id = s.id
     LEFT JOIN vendors v ON p.vendor_id = v.id
     LEFT JOIN categories c ON p.category_id = c.id
     WHERE p.id = ?
