@@ -4,25 +4,42 @@ const inventoryModel = {
   // ✅ Create Inventory Record
   createInventory: async (data) => {
     const [result] = await pool.query(
-      `INSERT INTO product_inventory (product_id, variant_id, store_type, stock_in, stock_out, current_stock)
+      `INSERT INTO product_inventory 
+        (product_id, variant_id, store_type, stock_in, stock_out, transaction_type)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [
         data.product_id,
         data.variant_id,
-        data.store_type || 'online',
+        data.store_type || "online",
         data.stock_in || 0,
         data.stock_out || 0,
-        data.current_stock || 0
+        data.transaction_type || "restock",
       ]
     );
     return { inventoryId: result.insertId };
   },
 
-  // ✅ Get Inventory by Variant ID
+  // ✅ Get Inventory by Variant ID (all store types)
   getInventoryByVariantId: async (variantId) => {
     const [inventory] = await pool.query(
-      `SELECT * FROM product_inventory WHERE variant_id = ?`,
+      `SELECT * FROM product_inventory 
+       WHERE variant_id = ? 
+       ORDER BY created_at DESC`,
       [variantId]
+    );
+    return inventory;
+  },
+
+  // ✅ Get Inventory by Variant ID and Store Type
+  getInventoryByVariantAndStoreType: async (
+    variantId,
+    storeType = "online"
+  ) => {
+    const [inventory] = await pool.query(
+      `SELECT * FROM product_inventory 
+       WHERE variant_id = ? AND store_type = ? 
+       ORDER BY created_at DESC`,
+      [variantId, storeType]
     );
     return inventory;
   },
@@ -36,18 +53,19 @@ const inventoryModel = {
     return inventory[0] || null;
   },
 
-  // ✅ Update Inventory Record (stock_in / stock_out / current_stock)
+  // ✅ Update Inventory Record (editable fields)
   updateInventory: async (id, data) => {
     const [result] = await pool.query(
       `UPDATE product_inventory
-       SET stock_in = ?, stock_out = ?, current_stock = ?, store_type = ?
+       SET stock_in = ?, stock_out = ?, 
+           store_type = ?, transaction_type = ?
        WHERE id = ?`,
       [
-        data.stock_in || 0,
-        data.stock_out || 0,
-        data.current_stock || 0,
-        data.store_type || 'online',
-        id
+        data.stock_in,
+        data.stock_out,
+        data.store_type || "online",
+        data.transaction_type || "restock",
+        id,
       ]
     );
     return result.affectedRows > 0;
@@ -60,7 +78,7 @@ const inventoryModel = {
       [id]
     );
     return result.affectedRows > 0;
-  }
+  },
 };
 
 module.exports = inventoryModel;

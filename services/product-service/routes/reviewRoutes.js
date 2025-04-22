@@ -11,7 +11,7 @@ const {
 router.post(
   "/",
   verifyToken,
-  verifyPermission("products", "create"),
+  verifyPermission("review", "create"),
   reviewController.createReview
 );
 
@@ -19,7 +19,7 @@ router.post(
 router.get(
   "/product/:productId",
   verifyToken,
-  verifyPermission("products", "view"),
+  verifyPermission("review", "view"),
   reviewController.getProductReviews
 );
 
@@ -27,19 +27,19 @@ router.get(
 router.get(
   "/",
   verifyToken,
-  verifyPermission("products", "view"),
+  verifyPermission("review", "view"),
   reviewController.getAllReviews
 );
 router.put(
   "/:id",
   verifyToken,
-  verifyPermission("products", "edit"),
+  verifyPermission("review", "edit"),
   reviewController.updateReview
 );
 router.delete(
   "/:id",
   verifyToken,
-  verifyPermission("products", "delete"),
+  verifyPermission("review", "delete"),
   reviewController.deleteReview
 );
 

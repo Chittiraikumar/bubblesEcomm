@@ -3,6 +3,20 @@ INSERT INTO roles (name) VALUES ('owner'), ('admin'), ('manager'), ('employee'),
 
 -- Insert Permissions for Users
 INSERT INTO permissions (feature, action) VALUES
+('cart', 'create'),
+('cart', 'edit'),
+('cart', 'delete'),
+('cart', 'view'),
+
+('inventory', 'create'),
+('inventory', 'edit'),
+('inventory', 'delete'),
+('inventory', 'view'),
+('review', 'create'),
+('review', 'edit'),
+('review', 'delete'),
+('review', 'view'),
+
 ('users', 'create'),
 ('users', 'edit'),
 ('users', 'delete'),
@@ -47,7 +61,10 @@ FROM roles r
 JOIN permissions p ON 
     ( (p.feature = 'stores' AND p.action IN ('create', 'view', 'edit', 'delete')) OR
       (p.feature = 'products' AND p.action IN ('create', 'view', 'edit', 'delete')) OR
-      (p.feature = 'vendors' AND p.action IN ('create', 'view', 'edit', 'delete', 'approve', 'reject')) )
+      (p.feature = 'vendors' AND p.action IN ('create', 'view', 'edit', 'delete', 'approve', 'reject')) OR
+      (p.feature = 'inventory' AND p.action IN ('create', 'view', 'edit', 'delete')) OR
+      (p.feature = 'review' AND p.action IN ('create', 'view', 'edit', 'delete')) OR
+      (p.feature = 'cart' AND p.action IN ('create', 'view', 'edit', 'delete')))
 WHERE r.name = 'admin';
 
 

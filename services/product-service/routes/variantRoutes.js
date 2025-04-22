@@ -16,10 +16,15 @@ router.post(
 router.get(
   "/product/:productId",
   verifyToken,
-  verifyPermission("products", "create"),
+  verifyPermission("products", "view"),
   variantController.getVariantsByProductId
 );
-router.get("/:id", variantController.getVariantById);
+router.get(
+  "/:id",
+  verifyToken,
+  verifyPermission("products", "view"),
+  variantController.getVariantById
+);
 router.put(
   "/:id",
   verifyToken,
