@@ -12,25 +12,27 @@ const mediaController = {
           .json({ status: "error", message: "No file uploaded" });
       }
 
-      const folder = req.body.folder || "general";
-      const fileUrl = `${
-        process.env.BASE_URL || "http://localhost:5003"
-      }/uploads/${folder}/${req.file.filename}`;
+      // ✅ Use the folder from header (fallback to general if not set)
+      const folder = req.headers["x-upload-folder"] || "general";
 
-      res.status(201).json({
+      const fileUrl = `${req.protocol}://${req.get("host")}/uploads/${folder}/${
+        req.file.filename
+      }`;
+
+      return res.status(200).json({
         status: "success",
         message: "File uploaded successfully",
         data: {
           url: fileUrl,
           filename: req.file.filename,
-          folder: folder,
+          folder: folder, // ✅ Use the actual folder from header
         },
       });
-    } catch (error) {
-      console.error("❌ Upload Media File Error:", error);
-      res
+    } catch (err) {
+      console.error(err);
+      return res
         .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+        .json({ status: "error", message: "File upload failed" });
     }
   },
 
@@ -69,7 +71,7 @@ const mediaController = {
     try {
       const id = req.params.id;
       const media = await mediaModel.getMediaById(id);
-      if (!media) {
+      if (!media || media.status === "deleted") {
         return res
           .status(404)
           .json({ status: "error", message: "Media not found" });
@@ -91,9 +93,10 @@ const mediaController = {
 
       const updated = await mediaModel.updateMedia(id, data);
       if (!updated) {
-        return res
-          .status(404)
-          .json({ status: "error", message: "Media not found" });
+        return res.status(404).json({
+          status: "error",
+          message: "Media not found or no valid fields",
+        });
       }
 
       res.status(200).json({ status: "success", message: "Media updated" });
@@ -105,12 +108,12 @@ const mediaController = {
     }
   },
 
-  // ✅ Delete Media
+  // ✅ Delete Media (Soft Delete)
   deleteMedia: async (req, res) => {
     try {
       const id = req.params.id;
 
-      const deleted = await mediaModel.deleteMedia(id);
+      const deleted = await mediaModel.softDeleteMediaById(id);
       if (!deleted) {
         return res
           .status(404)

@@ -17,31 +17,39 @@ router.post(
   mediaController.uploadMediaFile
 );
 
-// ✅ CRUD Routes for Media
+// ✅ Create Media
 router.post(
   "/",
   verifyToken,
   verifyPermission("products", "create"),
   mediaController.createMedia
 );
+
+// ✅ Get Media by Product
 router.get(
   "/product/:productId",
   verifyToken,
   verifyPermission("products", "edit"),
   mediaController.getMediaByProductId
 );
+
+// ✅ Get Media by ID
 router.get(
   "/:id",
   verifyToken,
   verifyPermission("products", "view"),
   mediaController.getMediaById
 );
+
+// ✅ Update Media
 router.put(
   "/:id",
   verifyToken,
   verifyPermission("products", "edit"),
   mediaController.updateMedia
 );
+
+// ✅ Soft Delete Media
 router.delete(
   "/:id",
   verifyToken,

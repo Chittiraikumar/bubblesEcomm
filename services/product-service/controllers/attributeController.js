@@ -62,7 +62,9 @@ const attributeController = {
     try {
       const id = req.params.id;
 
-      const deleted = await attributeModel.deleteAttribute(id);
+      const deleted = await attributeModel.softDeleteAllAttributesByVariantIds(
+        id
+      );
       if (!deleted) {
         return res
           .status(404)
