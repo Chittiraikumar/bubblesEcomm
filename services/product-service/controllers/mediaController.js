@@ -14,7 +14,6 @@ const mediaController = {
 
       // ✅ Use the folder from header (fallback to general if not set)
       const folder = req.headers["x-upload-folder"] || "general";
-
       const fileUrl = `${req.protocol}://${req.get("host")}/uploads/${folder}/${
         req.file.filename
       }`;
@@ -34,6 +33,24 @@ const mediaController = {
         .status(500)
         .json({ status: "error", message: "File upload failed" });
     }
+  },
+
+  // ✅ This function is reusable
+  processMediaUpload: async (req) => {
+    if (!req.file) {
+      throw new Error("No file uploaded");
+    }
+
+    const folder = req.headers["x-upload-folder"] || "general";
+    const fileUrl = `${req.protocol}://${req.get("host")}/uploads/${folder}/${
+      req.file.filename
+    }`;
+
+    return {
+      url: fileUrl,
+      filename: req.file.filename,
+      folder,
+    };
   },
 
   // ✅ Create Media

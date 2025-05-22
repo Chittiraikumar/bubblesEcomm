@@ -1,4 +1,3 @@
-// ✅ productController.js
 const productModel = require("../models/productModel");
 const variantModel = require("../models/variantModel");
 const attributeModel = require("../models/attributeModel");
@@ -10,7 +9,13 @@ const historyModel = require("../models/historyModel");
 const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
+const { processMediaUpload } = require("../controllers/mediaController");
 const { errorHandler } = require("../../../shared/middlewares/errorHandler");
+const { v4: uuidv4 } = require("uuid");
+const pool = require("../database/db-config");
+const normalize = (val) => (val || "").toString().trim().toLowerCase();
+const path = require("path");
+const fs = require("fs");
 
 const productController = {
   // ✅ Create Product
@@ -78,6 +83,112 @@ const productController = {
     }
   },
 
+  // ✅ Create Product with Features
+  createProductWithFeatures: async (req, res, next) => {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+
+      const { product, variants = [] } = req.body;
+      const { id: userId, storeId, vendorId: userVendorId } = req.user;
+      const vendorId = userVendorId || product.vendor_id;
+
+      if (!storeId || !vendorId) {
+        return res
+          .status(400)
+          .json(
+            formatResponse("error", "Missing store or vendor association.")
+          );
+      }
+
+      const category = await categoryModel.getCategoryById(product.category_id);
+      if (!category) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Invalid category ID"));
+      }
+
+      const productUUID = uuidv4();
+      const [productResult] = await connection.query(
+        `INSERT INTO products (uuid, store_id, vendor_id, category_id, name, slug, description, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          productUUID,
+          storeId,
+          vendorId,
+          product.category_id,
+          product.name,
+          product.slug,
+          product.description || "",
+          product.status || "draft",
+        ]
+      );
+      const productId = productResult.insertId;
+
+      const responseVariants = [];
+      for (const variant of variants) {
+        const existing = await variantModel.getVariantBySKU(
+          productId,
+          variant.sku
+        );
+        if (existing) {
+          throw new Error(
+            `Duplicate SKU "${variant.sku}" found for this product`
+          );
+        }
+
+        const [variantResult] = await connection.query(
+          `INSERT INTO product_variants 
+     (product_id, sku, price, weight, status)
+     VALUES (?, ?, ?, ?, ?)`,
+          [
+            productId,
+            variant.sku,
+            variant.price,
+            variant.weight ?? 0,
+            variant.status ?? "active",
+          ]
+        );
+        const variantId = variantResult.insertId;
+
+        const variantAttributes = [];
+        for (const attr of variant.attributes || []) {
+          await connection.query(
+            `INSERT INTO product_attributes (variant_id, attribute_name, attribute_value, unit)
+             VALUES (?, ?, ?, ?)`,
+            [
+              variantId,
+              attr.attribute_name,
+              attr.attribute_value,
+              attr.unit || null,
+            ]
+          );
+          variantAttributes.push(attr);
+        }
+
+        responseVariants.push({
+          sku: variant.sku,
+          price: variant.price,
+          attributes: variantAttributes,
+        });
+      }
+
+      await connection.commit();
+
+      return res.status(201).json(
+        formatResponse("success", "Product with features created", {
+          productName: product.name,
+          variants: responseVariants,
+        })
+      );
+    } catch (error) {
+      await connection.rollback();
+      next(error);
+    } finally {
+      connection.release();
+    }
+  },
+
   // ✅ Get Product by UUID
   getProductByUUID: async (req, res, next) => {
     try {
@@ -118,7 +229,7 @@ const productController = {
     }
   },
 
-  // ✅ Update Product (Only name, description, status)
+  // ✅ Update Product
   updateProduct: async (req, res, next) => {
     try {
       const { uuid } = req.params;
@@ -133,17 +244,24 @@ const productController = {
       }
 
       const updateFields = {};
-      if (product.name && product.name !== oldProduct.name)
+      if (
+        product.name &&
+        normalize(product.name) !== normalize(oldProduct.name)
+      )
         updateFields.name = product.name;
-      if (product.description && product.description !== oldProduct.description)
+      if (
+        product.description &&
+        normalize(product.description) !== normalize(oldProduct.description)
+      )
         updateFields.description = product.description;
-      if (product.status && product.status !== oldProduct.status)
+      if (
+        product.status &&
+        normalize(product.status) !== normalize(oldProduct.status)
+      )
         updateFields.status = product.status;
 
       if (Object.keys(updateFields).length > 0) {
         await productModel.updateProduct(storeId, uuid, updateFields);
-      } else {
-        console.log("✅ No product fields to update.");
       }
 
       await historyModel.logHistory({
@@ -151,8 +269,12 @@ const productController = {
         action: "updated",
         changed_by: userId,
         changes: {
-          before: oldProduct,
-          after: { ...oldProduct, ...updateFields },
+          before: {
+            name: oldProduct.name,
+            description: oldProduct.description,
+            status: oldProduct.status,
+          },
+          after: updateFields,
         },
       });
 
@@ -177,20 +299,15 @@ const productController = {
           .json(formatResponse("error", "Product not found"));
 
       const productId = product.id;
-      console.log("Product ID:", productId); // Debugging line
       const variants = await variantModel.getVariantsByProductId(productId);
-      console.log(
-        "Deleted attributes for variants:",
-        variants.map((v) => v.id)
-      );
+
       await Promise.all([
         variantModel.deleteAllVariantsByProductId(productId),
         attributeModel.softDeleteAllAttributesByVariantIds(
           variants.map((v) => v.id)
-          // Debugging line
         ),
         mediaModel.softDeleteMedia(productId),
-        productModel.deleteProduct(productId), // ⬅️ now soft delete
+        productModel.deleteProduct(productId),
       ]);
 
       await historyModel.logHistory({
@@ -243,6 +360,74 @@ const productController = {
       );
     } catch (error) {
       res.status(500).json(formatResponse("error", "Failed to fetch products"));
+    }
+  },
+
+  // ✅ Upload image and associate it with a product
+
+  uploadProductMedia: async (req, res, next) => {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+
+      const { productId, is_primary = false, type = "image" } = req.body;
+      const { id: userId } = req.user;
+
+      // ✅ Upload file and get URL
+      let fileData;
+      try {
+        fileData = await processMediaUpload(req);
+      } catch (err) {
+        return res
+          .status(400)
+          .json(formatResponse("error", err.message || "Upload failed"));
+      }
+
+      const fileUrl = fileData.url;
+
+      // ✅ Validate product
+      const product = await productModel.getProductById(productId);
+      if (!product) {
+        return res
+          .status(404)
+          .json(formatResponse("error", "Product not found"));
+      }
+
+      // ✅ Insert media
+      const mediaData = {
+        product_id: productId,
+        url: fileUrl,
+        type,
+        is_primary: is_primary === "true",
+      };
+
+      const media = await mediaModel.createMedia(mediaData, connection);
+
+      await historyModel.logHistory(
+        {
+          product_id: productId,
+          action: "media_added",
+          changed_by: userId,
+          changes: mediaData,
+        },
+        connection
+      );
+
+      await connection.commit();
+
+      return res.status(200).json(
+        formatResponse("success", "Media uploaded and saved", {
+          ...fileData,
+          type,
+          is_primary: mediaData.is_primary,
+          mediaId: media.id,
+        })
+      );
+    } catch (error) {
+      await connection.rollback();
+      next(error);
+    } finally {
+      connection.release();
     }
   },
 };

@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
-const upload = multer({ dest: "uploads/" });
+const upload = require("../utils/upload");
 const productController = require("../controllers/productController");
 const productBulkController = require("../controllers/productBulkController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
@@ -16,6 +16,13 @@ router.post(
   verifyPermission("products", "create"),
   productController.createProduct
 );
+router.post(
+  "/create-with-features",
+  verifyToken,
+  verifyPermission("products", "create"),
+  productController.createProductWithFeatures
+);
+
 router.get("/", verifyToken, productController.getAllProducts);
 router.get("/:uuid", verifyToken, productController.getProductByUUID);
 router.put(
@@ -44,6 +51,14 @@ router.post(
   verifyPermission("products", "import"),
   upload.single("file"),
   productBulkController.importProductsCSV
+);
+
+// ✅ Media upload for a product (single file)
+router.post(
+  "/upload-media",
+  verifyToken, // optional if your project requires auth
+  upload.single("file"),
+  productController.uploadProductMedia
 );
 
 module.exports = router;

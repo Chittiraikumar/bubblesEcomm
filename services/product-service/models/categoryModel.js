@@ -81,12 +81,20 @@ const categoryModel = {
     return categories[0] || null;
   },
 
+  // ✅ Get a category by ID + Store (for extra security)
+  getCategoryByIdWithStore: async (id, storeId) => {
+    const [rows] = await pool.query(
+      `SELECT * FROM categories WHERE id = ? AND store_id = ? AND status != 'deleted'`,
+      [id, storeId]
+    );
+    return rows[0] || null;
+  },
+
   // ✅ Update Category
   updateCategory: async (id, data) => {
     const fields = [];
     const values = [];
 
-    // Only include fields that are provided in the data
     if (data.name !== undefined) {
       fields.push("name = ?");
       values.push(data.name);
@@ -130,7 +138,8 @@ const categoryModel = {
 
     return result.affectedRows > 0;
   },
-  // ✅ Delete Category (Soft Delete)
+
+  // ✅ Soft Delete Category
   deleteCategory: async (id, storeId) => {
     const [result] = await pool.query(
       `UPDATE categories SET status = 'deleted' WHERE id = ? AND store_id = ?`,
@@ -138,6 +147,7 @@ const categoryModel = {
     );
     return result.affectedRows > 0;
   },
+
   // ✅ Get all categories flat (for tree)
   getAllCategoriesForStore: async (storeId) => {
     const [categories] = await pool.query(
@@ -147,7 +157,7 @@ const categoryModel = {
     return categories;
   },
 
-  // ✅ Get category tree structure
+  // ✅ Category Tree Structure
   getCategoryTree: async (storeId) => {
     const categories = await categoryModel.getAllCategoriesForStore(storeId);
 
