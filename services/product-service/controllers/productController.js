@@ -16,6 +16,7 @@ const pool = require("../database/db-config");
 const normalize = (val) => (val || "").toString().trim().toLowerCase();
 const path = require("path");
 const fs = require("fs");
+const { Console } = require("console");
 
 const productController = {
   // ✅ Create Product
@@ -177,6 +178,8 @@ const productController = {
 
       return res.status(201).json(
         formatResponse("success", "Product with features created", {
+          id: productId,
+          uuid: productUUID,
           productName: product.name,
           variants: responseVariants,
         })
@@ -226,6 +229,196 @@ const productController = {
       );
     } catch (error) {
       next(error);
+    }
+  },
+  updateProductWithFeatures: async (req, res, next) => {
+    const connection = await pool.getConnection();
+    let committed = false;
+    let productId = null;
+    const { uuid } = req.params;
+    const { id: userId, storeId, vendorId: userVendorId } = req.user;
+    const { product = {}, variants = [] } = req.body;
+    const vendorId = userVendorId || product.vendor_id;
+
+    try {
+      await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+      await connection.beginTransaction();
+
+      if (!storeId) {
+        return res
+          .status(400)
+          .json(
+            formatResponse("error", "Missing store or vendor association.")
+          );
+      }
+
+      const existingProduct = await productModel.getProductByUUID(uuid);
+      if (!existingProduct) {
+        return res
+          .status(404)
+          .json(formatResponse("error", "Product not found"));
+      }
+
+      productId = existingProduct.id;
+      const updateFields = {};
+
+      if (
+        product.name &&
+        normalize(product.name) !== normalize(existingProduct.name)
+      )
+        updateFields.name = product.name;
+
+      if (
+        product.description &&
+        normalize(product.description) !==
+          normalize(existingProduct.description)
+      )
+        updateFields.description = product.description;
+
+      if (
+        product.status &&
+        normalize(product.status) !== normalize(existingProduct.status)
+      )
+        updateFields.status = product.status;
+
+      if (
+        product.category_id &&
+        product.category_id !== existingProduct.category_id
+      )
+        updateFields.category_id = product.category_id;
+
+      if (product.vendor_id && product.vendor_id !== existingProduct.vendor_id)
+        updateFields.vendor_id = product.vendor_id;
+
+      if (Object.keys(updateFields).length > 0) {
+        const setClause = Object.keys(updateFields)
+          .map((field) => `${field} = ?`)
+          .join(", ");
+        const values = Object.values(updateFields);
+
+        await connection.query(
+          `UPDATE products SET ${setClause} WHERE uuid = ? AND store_id = ?`,
+          [...values, uuid, storeId]
+        );
+      }
+
+      const [existingVariants] = await connection.query(
+        `SELECT id, sku FROM product_variants WHERE product_id = ?`,
+        [productId]
+      );
+      const existingSkuMap = {};
+      for (const variant of existingVariants) {
+        existingSkuMap[variant.sku] = variant.id;
+      }
+
+      for (const variant of variants) {
+        if (!variant.sku) {
+          console.warn("❗ Skipping variant with missing SKU:", variant);
+          continue;
+        }
+
+        const existingVariantId = existingSkuMap[variant.sku];
+
+        if (existingVariantId) {
+          const updateData = {};
+          if (variant.price !== undefined) updateData.price = variant.price;
+          if (variant.weight !== undefined) updateData.weight = variant.weight;
+          if (variant.status !== undefined) updateData.status = variant.status;
+
+          if (Object.keys(updateData).length > 0) {
+            const fields = [];
+            const values = [];
+            for (const key of ["price", "weight", "status"]) {
+              if (updateData[key] !== undefined) {
+                fields.push(`${key} = ?`);
+                values.push(updateData[key]);
+              }
+            }
+            values.push(existingVariantId);
+            const query = `UPDATE product_variants SET ${fields.join(
+              ", "
+            )} WHERE id = ?`;
+            await connection.query(query, values);
+          }
+
+          await connection.query(
+            `DELETE FROM product_attributes WHERE variant_id = ?`,
+            [existingVariantId]
+          );
+          for (const attr of variant.attributes || []) {
+            await connection.query(
+              `INSERT INTO product_attributes (variant_id, attribute_name, attribute_value, unit)
+               VALUES (?, ?, ?, ?)`,
+              [
+                existingVariantId,
+                attr.attribute_name,
+                attr.attribute_value,
+                attr.unit || null,
+              ]
+            );
+          }
+        } else {
+          const [variantResult] = await connection.query(
+            `INSERT INTO product_variants (product_id, sku, price, weight, status)
+             VALUES (?, ?, ?, ?, ?)`,
+            [
+              productId,
+              variant.sku,
+              variant.price,
+              variant.weight ?? 0,
+              variant.status ?? "active",
+            ]
+          );
+          const variantId = variantResult.insertId;
+
+          for (const attr of variant.attributes || []) {
+            await connection.query(
+              `INSERT INTO product_attributes (variant_id, attribute_name, attribute_value, unit)
+               VALUES (?, ?, ?, ?)`,
+              [
+                variantId,
+                attr.attribute_name,
+                attr.attribute_value,
+                attr.unit || null,
+              ]
+            );
+          }
+        }
+      }
+
+      await connection.commit();
+      committed = true;
+
+      res
+        .status(200)
+        .json(
+          formatResponse("success", "Product and features updated successfully")
+        );
+    } catch (error) {
+      if (!committed) await connection.rollback();
+      next(error);
+    } finally {
+      connection.release();
+
+      // Log history outside the transaction
+      if (productId) {
+        try {
+          await historyModel.logHistory({
+            product_id: productId,
+            action: "updated_with_features",
+            changed_by: userId,
+            changes: {
+              before: await productModel.getProductByUUID(uuid),
+              after: { ...product, store_id: storeId },
+            },
+          });
+        } catch (logError) {
+          console.warn(
+            "⚠️ Failed to log product update history:",
+            logError.message
+          );
+        }
+      }
     }
   },
 

@@ -22,6 +22,12 @@ router.post(
   verifyPermission("products", "create"),
   productController.createProductWithFeatures
 );
+router.put(
+  "/update-with-features/:uuid",
+  verifyToken,
+  verifyPermission("products", "edit"),
+  productController.updateProductWithFeatures
+);
 
 router.get("/", verifyToken, productController.getAllProducts);
 router.get("/:uuid", verifyToken, productController.getProductByUUID);
