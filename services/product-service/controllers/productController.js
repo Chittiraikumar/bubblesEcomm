@@ -492,14 +492,14 @@ const productController = {
           .json(formatResponse("error", "Product not found"));
 
       const productId = product.id;
-      const variants = await variantModel.getVariantsByProductId(productId);
+      // const variants = await variantModel.getVariantsByProductId(productId);
 
       await Promise.all([
-        variantModel.deleteAllVariantsByProductId(productId),
-        attributeModel.softDeleteAllAttributesByVariantIds(
-          variants.map((v) => v.id)
-        ),
-        mediaModel.softDeleteMedia(productId),
+        // variantModel.deleteAllVariantsByProductId(productId),
+        // attributeModel.softDeleteAllAttributesByVariantIds(
+        //  variants.map((v) => v.id)
+        // ),
+        // mediaModel.softDeleteMedia(productId),
         productModel.deleteProduct(productId),
       ]);
 
