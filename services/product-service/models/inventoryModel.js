@@ -19,6 +19,14 @@ const inventoryModel = {
     return { inventoryId: result.insertId };
   },
 
+  // ✅ Get All Inventory
+  getAllInventory: async () => {
+    const [inventory] = await pool.query(
+      `SELECT * FROM product_inventory ORDER BY created_at DESC`
+    );
+    return inventory;
+  },
+
   // ✅ Get Inventory by Variant ID (all store types)
   getInventoryByVariantId: async (variantId) => {
     const [inventory] = await pool.query(

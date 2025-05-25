@@ -6,15 +6,26 @@ const inventoryController = {
     try {
       const data = req.body;
       const inventory = await inventoryModel.createInventory(data);
-      res
-        .status(201)
-        .json({
-          status: "success",
-          message: "Inventory record created",
-          data: inventory,
-        });
+      res.status(201).json({
+        status: "success",
+        message: "Inventory record created",
+        data: inventory,
+      });
     } catch (error) {
       console.error("❌ Create Inventory Error:", error);
+      res
+        .status(500)
+        .json({ status: "error", message: "Internal Server Error" });
+    }
+  },
+
+  // ✅ Get All Inventory
+  getAllInventory: async (req, res) => {
+    try {
+      const inventory = await inventoryModel.getAllInventory();
+      res.status(200).json({ status: "success", data: inventory });
+    } catch (error) {
+      console.error("❌ Get All Inventory Error:", error);
       res
         .status(500)
         .json({ status: "error", message: "Internal Server Error" });

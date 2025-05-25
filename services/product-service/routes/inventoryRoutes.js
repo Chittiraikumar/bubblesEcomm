@@ -13,6 +13,14 @@ router.post(
   verifyPermission("inventory", "create"),
   inventoryController.createInventory
 );
+
+router.get(
+  "/",
+  verifyToken,
+  verifyPermission("inventory", "view"),
+  inventoryController.getAllInventory
+);
+
 router.get(
   "/variant/:variantId",
   verifyToken,
