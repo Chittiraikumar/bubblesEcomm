@@ -161,9 +161,11 @@ const productModel = {
 
   // ✅ Get Product by ID
   getProductById: async (id) => {
-    const [rows] = await pool.query(`SELECT * FROM products WHERE id = ?`, [
-      id,
-    ]);
+    const [rows] = await pool.query(
+      `SELECT * FROM products WHERE id = ? AND is_deleted = FALSE`,
+      [id]
+    );
+
     return rows[0] || null;
   },
 
@@ -200,26 +202,27 @@ const productModel = {
         values.push(`%${filters.name}%`);
       }
 
+      // Total count for pagination
       const countQuery = `
-      SELECT COUNT(*) AS total
-      FROM products p
-      ${whereClause}
-    `;
+        SELECT COUNT(*) AS total
+        FROM products p
+        ${whereClause}
+      `;
       const [countResult] = await pool.query(countQuery, values);
       const totalItems = countResult[0].total;
 
+      // Main product fetch
       const productQuery = `
-      SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
-             c.name AS category_name,
-             v.name AS vendor_name
-      FROM products p
-      LEFT JOIN categories c ON p.category_id = c.id
-      LEFT JOIN vendors v ON p.vendor_id = v.id
-      ${whereClause}
-      ORDER BY p.created_at DESC
-      LIMIT ? OFFSET ?
-    `;
-
+        SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
+               c.name AS category_name,
+               v.name AS vendor_name
+        FROM products p
+        LEFT JOIN categories c ON p.category_id = c.id
+        LEFT JOIN vendors v ON p.vendor_id = v.id
+        ${whereClause}
+        ORDER BY p.created_at DESC
+        LIMIT ? OFFSET ?
+      `;
       const [products] = await pool.query(productQuery, [
         ...values,
         limit,
@@ -232,8 +235,8 @@ const productModel = {
       // ✅ Batch fetch variants
       const [variants] = await pool.query(
         `SELECT id, product_id, sku, price, weight
-       FROM product_variants
-       WHERE product_id IN (?) AND status != 'deleted'`,
+         FROM product_variants
+         WHERE product_id IN (?) AND status != 'deleted'`,
         [productIds]
       );
 
@@ -243,8 +246,19 @@ const productModel = {
       const [attributes] = variantIds.length
         ? await pool.query(
             `SELECT variant_id, attribute_name, attribute_value, unit
-           FROM product_attributes
-           WHERE variant_id IN (?) AND status != 'deleted'`,
+             FROM product_attributes
+             WHERE variant_id IN (?) AND status != 'deleted'`,
+            [variantIds]
+          )
+        : [[]];
+
+      // ✅ Batch fetch inventory
+      const [inventories] = variantIds.length
+        ? await pool.query(
+            `SELECT variant_id, store_type, SUM(stock_in) AS stock_in, SUM(stock_out) AS stock_out
+             FROM product_inventory
+             WHERE variant_id IN (?)
+             GROUP BY variant_id, store_type`,
             [variantIds]
           )
         : [[]];
@@ -256,10 +270,23 @@ const productModel = {
         attrMap[attr.variant_id].push(attr);
       });
 
-      // 🧩 Group variants by product_id and attach attributes
+      // 🧩 Group inventory by variant_id
+      const inventoryMap = {};
+      inventories.forEach((inv) => {
+        if (!inventoryMap[inv.variant_id]) inventoryMap[inv.variant_id] = [];
+        inventoryMap[inv.variant_id].push({
+          store_type: inv.store_type,
+          stock_in: inv.stock_in,
+          stock_out: inv.stock_out,
+        });
+      });
+
+      // 🧩 Group variants by product_id and attach attributes & inventory
       const variantMap = {};
       variants.forEach((variant) => {
         variant.attributes = attrMap[variant.id] || [];
+        variant.inventory = inventoryMap[variant.id] || [];
+
         if (!variantMap[variant.product_id])
           variantMap[variant.product_id] = [];
         variantMap[variant.product_id].push(variant);

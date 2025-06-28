@@ -32,17 +32,47 @@ const inventoryController = {
     }
   },
 
-  // ✅ Get Inventory by Variant ID
-  getInventoryByVariantId: async (req, res) => {
+  getAvailableInventory: async (req, res) => {
     try {
-      const variantId = req.params.variantId;
-      const inventory = await inventoryModel.getInventoryByVariantId(variantId);
-      res.status(200).json({ status: "success", data: inventory });
+      const { variantId } = req.params;
+
+      if (!variantId) {
+        return res.status(400).json({ error: "variantId is required" });
+      }
+
+      const stock = await inventoryModel.getAvailableInventory(variantId);
+
+      return res.status(200).json({
+        variantId,
+        available_stock: {
+          online: stock.online,
+          offline: stock.offline,
+        },
+      });
     } catch (error) {
-      console.error("❌ Get Inventory Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      console.error("❌ Error in getAvailableInventory:", error);
+      res.status(500).json({ error: "Internal Server Error" });
+    }
+  },
+
+  getInventorySummary: async (req, res) => {
+    try {
+      const { variantId } = req.params;
+
+      if (!variantId) {
+        return res.status(400).json({ error: "variantId is required" });
+      }
+
+      const summary =
+        await inventoryModel.getInventorySummaryByTypeForAllStores(variantId);
+
+      return res.status(200).json({
+        variantId,
+        summary,
+      });
+    } catch (error) {
+      console.error("❌ Error in getInventorySummary:", error);
+      res.status(500).json({ error: "Internal Server Error" });
     }
   },
 

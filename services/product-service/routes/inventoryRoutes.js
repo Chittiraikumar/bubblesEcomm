@@ -22,23 +22,19 @@ router.get(
 );
 
 router.get(
-  "/variant/:variantId",
-  verifyToken,
-  verifyPermission("inventory", "view"),
-  inventoryController.getInventoryByVariantId
-);
-router.get(
   "/:id",
   verifyToken,
   verifyPermission("inventory", "view"),
   inventoryController.getInventoryById
 );
+
 router.put(
   "/:id",
   verifyToken,
   verifyPermission("inventory", "edit"),
   inventoryController.updateInventory
 );
+
 router.delete(
   "/:id",
   verifyToken,
@@ -52,4 +48,19 @@ router.get(
   verifyPermission("inventory", "view"),
   inventoryController.getInventoryByVariantAndStoreType
 );
+
+router.get(
+  "/variant/:variantId/available",
+  verifyToken,
+  verifyPermission("inventory", "view"),
+  inventoryController.getAvailableInventory
+);
+
+router.get(
+  "/variant/:variantId/summary",
+  verifyToken,
+  verifyPermission("inventory", "view"),
+  inventoryController.getInventorySummary
+);
+
 module.exports = router;

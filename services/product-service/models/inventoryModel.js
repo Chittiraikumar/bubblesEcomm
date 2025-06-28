@@ -27,17 +27,6 @@ const inventoryModel = {
     return inventory;
   },
 
-  // ✅ Get Inventory by Variant ID (all store types)
-  getInventoryByVariantId: async (variantId) => {
-    const [inventory] = await pool.query(
-      `SELECT * FROM product_inventory 
-       WHERE variant_id = ? 
-       ORDER BY created_at DESC`,
-      [variantId]
-    );
-    return inventory;
-  },
-
   // ✅ Get Inventory by Variant ID and Store Type
   getInventoryByVariantAndStoreType: async (
     variantId,
@@ -59,6 +48,74 @@ const inventoryModel = {
       [id]
     );
     return inventory[0] || null;
+  },
+
+  // ✅ Get Available Inventory (stock_in - stock_out)
+  getAvailableInventory: async (variantId) => {
+    const [rows] = await pool.query(
+      `
+      SELECT store_type, 
+             SUM(stock_in) - SUM(stock_out) AS available_stock
+      FROM product_inventory
+      WHERE variant_id = ?
+      GROUP BY store_type
+    `,
+      [variantId]
+    );
+
+    const stockMap = {
+      online: 0,
+      offline: 0,
+    };
+
+    for (const row of rows) {
+      const type = row.store_type?.toLowerCase();
+      if (type === "online" || type === "offline") {
+        stockMap[type] = row.available_stock || 0;
+      }
+    }
+
+    return stockMap;
+  },
+
+  getInventorySummaryByTypeForAllStores: async (variantId) => {
+    const [rows] = await pool.query(
+      `
+      SELECT store_type, transaction_type, 
+             SUM(stock_in - stock_out) AS quantity
+      FROM product_inventory
+      WHERE variant_id = ?
+      GROUP BY store_type, transaction_type
+    `,
+      [variantId]
+    );
+
+    const summary = {
+      online: { restock: 0, sale: 0, returned: 0, damaged: 0 },
+      offline: { restock: 0, sale: 0, returned: 0, damaged: 0 },
+    };
+
+    const typeMap = {
+      restock: "restock",
+      sale: "sale",
+      returned: "returned",
+      return: "returned", // handle alias
+      damaged: "damaged",
+      damage: "damaged", // handle alias
+    };
+
+    for (const row of rows) {
+      if (!row.store_type || !row.transaction_type) continue;
+      const store = String(row.store_type).toLowerCase();
+      const rawType = String(row.transaction_type).toLowerCase();
+      const type = typeMap[rawType];
+
+      if (summary[store] && type && summary[store].hasOwnProperty(type)) {
+        summary[store][type] += Number(row.quantity) || 0;
+      }
+    }
+
+    return summary;
   },
 
   // ✅ Update Inventory Record (editable fields)
