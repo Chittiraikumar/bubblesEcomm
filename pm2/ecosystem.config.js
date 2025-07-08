@@ -46,5 +46,17 @@ module.exports = {
         PORT: 5003,
       },
     },
+    {
+      name: "cart-service",
+      script: "./services/cart-service/server.js",
+      instances: "1",
+      exec_mode: "cluster",
+      watch: true,
+      env: {
+        NODE_ENV: "development",
+        PORT: 5004,
+        DB_NAME: pm2_bubbles_ecomm_cart_db,
+      },
+    },
   ],
 };
