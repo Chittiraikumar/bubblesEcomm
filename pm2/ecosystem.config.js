@@ -55,7 +55,6 @@ module.exports = {
       env: {
         NODE_ENV: "development",
         PORT: 5004,
-        DB_NAME: pm2_bubbles_ecomm_cart_db,
       },
     },
   ],
