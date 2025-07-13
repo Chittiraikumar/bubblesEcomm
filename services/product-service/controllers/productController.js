@@ -623,6 +623,51 @@ const productController = {
       connection.release();
     }
   },
+
+  searchProducts: async (req, res, next) => {
+    try {
+      const { id, name, slug } = req.query;
+      const { storeId } = req.user;
+
+      // Validate input
+      if (!id && !name && !slug) {
+        return res
+          .status(400)
+          .json(
+            formatResponse(
+              "error",
+              "Please provide at least one search parameter (id, name, slug)"
+            )
+          );
+      }
+
+      const criteria = {};
+      if (id) criteria.id = parseInt(id);
+      if (name) criteria.name = name.trim();
+      if (slug) criteria.slug = slug.trim();
+
+      const products = await productModel.searchProductsWithInventory(
+        storeId,
+        criteria
+      );
+
+      if (!products.length) {
+        return res
+          .status(404)
+          .json(formatResponse("error", "No products found matching criteria"));
+      }
+
+      return res.status(200).json(
+        formatResponse("success", "Products found", {
+          count: products.length,
+          products,
+        })
+      );
+    } catch (error) {
+      console.error("❌ Search Error:", error);
+      next(error);
+    }
+  },
 };
 
 module.exports = productController;

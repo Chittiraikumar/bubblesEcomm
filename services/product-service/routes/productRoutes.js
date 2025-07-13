@@ -9,6 +9,8 @@ const {
   verifyPermission,
 } = require("../../../shared/middlewares/verifyPermission");
 
+router.get("/search", verifyToken, productController.searchProducts);
+
 // ✅ Product Routes (UUID-based)
 router.post(
   "/",
