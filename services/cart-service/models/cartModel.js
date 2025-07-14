@@ -58,7 +58,13 @@ const cartModel = {
     }
   },
 
-  addItemToCart: async (cartId, productId, variantId, quantity) => {
+  addItemToCart: async (
+    cartId,
+    productId,
+    productUUID,
+    variantId,
+    quantity
+  ) => {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
@@ -74,8 +80,8 @@ const cartModel = {
         );
       } else {
         await connection.query(
-          `INSERT INTO cart_items (cart_id, product_id, product_variant_id, quantity) VALUES (?, ?, ?, ?)`,
-          [cartId, productId, variantId, quantity]
+          `INSERT INTO cart_items (cart_id, product_id, product_uuid, product_variant_id, quantity) VALUES (?, ?, ?, ?, ?)`,
+          [cartId, productId, productUUID, variantId, quantity]
         );
       }
     } finally {

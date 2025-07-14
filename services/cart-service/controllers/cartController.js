@@ -26,7 +26,7 @@ const cartController = {
   addItem: async (req, res) => {
     try {
       const userId = req.user.id;
-      const { productId, variantId, quantity } = req.body;
+      const { productId, productUUID, variantId, quantity } = req.body;
 
       const valid = await validateProductVariant(variantId);
 
@@ -47,6 +47,7 @@ const cartController = {
       await cartModel.addItemToCart(
         cart.id,
         productId,
+        productUUID,
         variantId,
         quantity || 1
       );
