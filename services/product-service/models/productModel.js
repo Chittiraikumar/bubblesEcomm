@@ -336,55 +336,54 @@ const productModel = {
     return rows[0] || null;
   },
 
-  searchProductsWithInventory: async (storeId, criteria) => {
-    const values = [storeId];
-    let where = "WHERE p.store_id = ? AND p.is_deleted = FALSE";
-
-    if (criteria.id) {
-      where += " AND p.id = ?";
-      values.push(criteria.id);
-    }
-    if (criteria.name) {
-      where += " AND p.name LIKE ?";
-      values.push(`%${criteria.name}%`);
-    }
-    if (criteria.slug) {
-      where += " AND p.slug LIKE ?";
-      values.push(`%${criteria.slug}%`);
-    }
+  searchProductsWithInventoryByName: async (storeId, name) => {
+    if (!name) return [];
 
     const [products] = await pool.query(
       `
-      SELECT p.id AS product_id, p.uuid, p.name AS product_name, p.slug
-      FROM products p
-      ${where}
-      LIMIT 20
-    `,
-      values
+    SELECT p.id AS product_id, p.uuid, p.name AS product_name, p.slug, 
+           c.name AS category_name
+    FROM products p
+    LEFT JOIN categories c ON p.category_id = c.id
+    WHERE p.store_id = ? AND p.is_deleted = FALSE AND p.name LIKE ?
+    LIMIT 20
+  `,
+      [storeId, `%${name}%`]
     );
 
     if (!products.length) return [];
 
     const productIds = products.map((p) => p.product_id);
 
-    // Fetch variants
+    // ✅ Fetch variants
     const [variants] = await pool.query(
-      `SELECT id, product_id, sku, price FROM product_variants WHERE product_id IN (?) AND status != 'deleted'`,
+      `SELECT id, product_id, sku, price FROM product_variants 
+     WHERE product_id IN (?) AND status != 'deleted'`,
       [productIds]
     );
 
     const variantIds = variants.map((v) => v.id);
 
-    // Fetch inventory
+    // ✅ Fetch attributes
+    const [attributes] = variantIds.length
+      ? await pool.query(
+          `SELECT variant_id, attribute_name, attribute_value, unit
+         FROM product_attributes
+         WHERE variant_id IN (?) AND status != 'deleted'`,
+          [variantIds]
+        )
+      : [[]];
+
+    // ✅ Fetch inventory
     const [inventories] = variantIds.length
       ? await pool.query(
           `
-          SELECT variant_id, store_type,
-                 SUM(stock_in) AS stock_in, SUM(stock_out) AS stock_out
-          FROM product_inventory
-          WHERE variant_id IN (?)
-          GROUP BY variant_id, store_type
-        `,
+        SELECT variant_id, store_type, 
+               SUM(stock_in) AS stock_in, SUM(stock_out) AS stock_out
+        FROM product_inventory
+        WHERE variant_id IN (?)
+        GROUP BY variant_id, store_type
+      `,
           [variantIds]
         )
       : [[]];
@@ -397,10 +396,23 @@ const productModel = {
       inventoryMap[inv.variant_id][inv.store_type] = stock;
     }
 
+    // Group attributes
+    const attributeMap = {};
+    for (const attr of attributes) {
+      if (!attributeMap[attr.variant_id]) attributeMap[attr.variant_id] = [];
+      attributeMap[attr.variant_id].push({
+        attribute_name: attr.attribute_name,
+        attribute_value: attr.attribute_value,
+        unit: attr.unit,
+      });
+    }
+
     // Group variants by product
     const variantMap = {};
     for (const v of variants) {
       const stock = inventoryMap[v.id] || {};
+      const attrs = attributeMap[v.id] || [];
+
       const variantData = {
         id: v.id,
         sku: v.sku,
@@ -409,16 +421,20 @@ const productModel = {
           online: stock.online || 0,
           offline: stock.offline || 0,
         },
+        attributes: attrs,
       };
+
       if (!variantMap[v.product_id]) variantMap[v.product_id] = [];
       variantMap[v.product_id].push(variantData);
     }
 
-    // Attach variants to products
+    // Final structure
     return products.map((product) => ({
+      id: product.product_id,
       uuid: product.uuid,
       name: product.product_name,
       slug: product.slug,
+      category: product.category_name,
       variants: variantMap[product.product_id] || [],
     }));
   },

@@ -26,7 +26,7 @@ const cartController = {
   addItem: async (req, res) => {
     try {
       const userId = req.user.id;
-      const { variantId, quantity } = req.body;
+      const { productId, variantId, quantity } = req.body;
 
       const valid = await validateProductVariant(variantId);
 
@@ -44,7 +44,12 @@ const cartController = {
         cart = { id: newCart.id };
       }
 
-      await cartModel.addItemToCart(cart.id, variantId, quantity || 1);
+      await cartModel.addItemToCart(
+        cart.id,
+        productId,
+        variantId,
+        quantity || 1
+      );
       res.status(201).json(formatResponse("success", "Item added to cart"));
     } catch (error) {
       console.error("❌ Add Item Error:", error);

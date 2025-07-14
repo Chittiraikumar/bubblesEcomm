@@ -626,41 +626,30 @@ const productController = {
 
   searchProducts: async (req, res, next) => {
     try {
-      const { id, name, slug } = req.query;
+      const { name } = req.query;
       const { storeId } = req.user;
 
-      // Validate input
-      if (!id && !name && !slug) {
+      if (!name || !name.trim()) {
         return res
           .status(400)
-          .json(
-            formatResponse(
-              "error",
-              "Please provide at least one search parameter (id, name, slug)"
-            )
-          );
+          .json(formatResponse("error", "Search by 'name' is required"));
       }
 
-      const criteria = {};
-      if (id) criteria.id = parseInt(id);
-      if (name) criteria.name = name.trim();
-      if (slug) criteria.slug = slug.trim();
-
-      const products = await productModel.searchProductsWithInventory(
+      const results = await productModel.searchProductsWithInventoryByName(
         storeId,
-        criteria
+        name.trim()
       );
 
-      if (!products.length) {
+      if (!results.length) {
         return res
           .status(404)
-          .json(formatResponse("error", "No products found matching criteria"));
+          .json(formatResponse("error", "No matching products found"));
       }
 
       return res.status(200).json(
         formatResponse("success", "Products found", {
-          count: products.length,
-          products,
+          count: results.length,
+          products: results,
         })
       );
     } catch (error) {
