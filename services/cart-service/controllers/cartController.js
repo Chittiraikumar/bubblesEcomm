@@ -26,16 +26,8 @@ const cartController = {
   addItem: async (req, res) => {
     try {
       const userId = req.user.id;
-      const { productId, productUUID, variantId, quantity } = req.body;
-
-      const valid = await validateProductVariant(variantId);
-
-      if (!valid) {
-        return res.status(400).json({
-          status: "error",
-          message: `Variant ID ${variantId} does not exist in product DB`,
-        });
-      }
+      const { productId, productUUID, variantId, quantity, cartProduct } =
+        req.body;
 
       let cart = await cartModel.getCartByUserId(userId);
 
@@ -49,14 +41,20 @@ const cartController = {
         productId,
         productUUID,
         variantId,
-        quantity || 1
+        quantity || 1,
+        cartProduct
       );
-      res.status(201).json(formatResponse("success", "Item added to cart"));
+
+      res.status(201).json({
+        status: "success",
+        message: "Item added to cart",
+      });
     } catch (error) {
       console.error("❌ Add Item Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+      });
     }
   },
 
@@ -78,7 +76,6 @@ const cartController = {
         });
       }
 
-      // Optional: check if item exists
       const item = await cartModel.getCartItemById(itemId);
       if (!item) {
         return res

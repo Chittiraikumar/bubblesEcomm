@@ -340,14 +340,22 @@ const productModel = {
     if (!name) return [];
 
     const [products] = await pool.query(
-      `
-    SELECT p.id AS product_id, p.uuid, p.name AS product_name, p.slug, 
-           c.name AS category_name
-    FROM products p
-    LEFT JOIN categories c ON p.category_id = c.id
-    WHERE p.store_id = ? AND p.is_deleted = FALSE AND p.name LIKE ?
-    LIMIT 20
-  `,
+      `SELECT 
+  p.id AS product_id, 
+  p.uuid, 
+  p.name AS product_name, 
+  p.slug, 
+  c.name AS category_name,
+  (
+    SELECT url 
+    FROM product_media 
+    WHERE product_id = p.id AND is_primary = TRUE AND status = 'active' 
+    LIMIT 1
+  ) AS image_url
+FROM products p
+LEFT JOIN categories c ON p.category_id = c.id
+WHERE p.store_id = ? AND p.is_deleted = FALSE AND p.name LIKE ?
+LIMIT 20`,
       [storeId, `%${name}%`]
     );
 
@@ -432,6 +440,7 @@ const productModel = {
     return products.map((product) => ({
       id: product.product_id,
       uuid: product.uuid,
+      image_url: product.image_url || null,
       name: product.product_name,
       slug: product.slug,
       category: product.category_name,

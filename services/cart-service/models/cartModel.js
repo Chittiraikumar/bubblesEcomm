@@ -6,10 +6,6 @@ const cartModel = {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
-      console.log(
-        "Creating cart for user:",
-        await connection.query(`USE ${process.env.DB_NAME}`)
-      );
       const uuid = uuidv4();
       const [result] = await connection.query(
         `INSERT INTO carts (uuid, user_id) VALUES (?, ?)`,
@@ -23,22 +19,49 @@ const cartModel = {
 
   getCartByUserId: async (userId) => {
     const connection = await pool.getConnection();
-
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
 
+      // 1️⃣ Fetch the active cart
       const [carts] = await connection.query(
-        `SELECT * FROM carts WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`,
+        `SELECT * FROM carts WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`,
         [userId]
       );
-      if (!carts.length) return null;
 
+      if (!carts.length) return null;
+      const cart = carts[0];
+
+      // 2️⃣ Fetch cart items joined with cart_products
       const [items] = await connection.query(
-        `SELECT * FROM cart_items WHERE cart_id = ?`,
-        [carts[0].id]
+        `SELECT 
+         ci.id AS cart_item_id,
+         ci.cart_id,
+         ci.product_id,
+         ci.product_uuid,
+         ci.product_variant_id,
+         ci.quantity,
+         ci.created_at AS item_created_at,
+         ci.updated_at AS item_updated_at,
+         cp.id AS cart_product_id,
+         cp.image_url,
+         cp.product_name,
+         cp.category_name,
+         cp.sku,
+         cp.attribute_name,
+         cp.attribute_value,
+         cp.attribute_unit,
+         cp.price,
+         cp.store_type,
+         cp.created_at AS product_created_at,
+         cp.updated_at AS product_updated_at
+       FROM cart_items ci
+       LEFT JOIN cart_products cp ON cp.cart_item_id = ci.id AND cp.deleted_at IS NULL
+       WHERE ci.cart_id = ? AND ci.deleted_at IS NULL`,
+        [cart.id]
       );
 
-      return { ...carts[0], items };
+      // 3️⃣ Return cart with enriched item list
+      return { ...cart, items };
     } finally {
       connection.release();
     }
@@ -48,10 +71,36 @@ const cartModel = {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
+
       const [rows] = await connection.query(
-        `SELECT * FROM cart_items WHERE id = ?`,
+        `SELECT 
+         ci.id AS cart_item_id,
+         ci.cart_id,
+         ci.product_id,
+         ci.product_uuid,
+         ci.product_variant_id,
+         ci.quantity,
+         ci.created_at AS item_created_at,
+         ci.updated_at AS item_updated_at,
+         cp.id AS cart_product_id,
+         cp.image_url,
+         cp.product_name,
+         cp.category_name,
+         cp.sku,
+         cp.attribute_name,
+         cp.attribute_value,
+         cp.attribute_unit,
+         cp.price,
+         cp.store_type,
+         cp.created_at AS product_created_at,
+         cp.updated_at AS product_updated_at
+       FROM cart_items ci
+       LEFT JOIN cart_products cp ON cp.cart_item_id = ci.id AND cp.deleted_at IS NULL
+       WHERE ci.id = ? AND ci.deleted_at IS NULL
+       LIMIT 1`,
         [itemId]
       );
+
       return rows[0] || null;
     } finally {
       connection.release();
@@ -63,13 +112,15 @@ const cartModel = {
     productId,
     productUUID,
     variantId,
-    quantity
+    quantity,
+    cartProduct
   ) => {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
+
       const [existing] = await connection.query(
-        `SELECT id FROM cart_items WHERE cart_id = ? AND product_variant_id = ?`,
+        `SELECT id FROM cart_items WHERE cart_id = ? AND product_variant_id = ? AND deleted_at IS NULL`,
         [cartId, variantId]
       );
 
@@ -79,10 +130,47 @@ const cartModel = {
           [quantity, existing[0].id]
         );
       } else {
-        await connection.query(
-          `INSERT INTO cart_items (cart_id, product_id, product_uuid, product_variant_id, quantity) VALUES (?, ?, ?, ?, ?)`,
+        const [result] = await connection.query(
+          `INSERT INTO cart_items (cart_id, product_id, product_uuid, product_variant_id, quantity)
+         VALUES (?, ?, ?, ?, ?)`,
           [cartId, productId, productUUID, variantId, quantity]
         );
+
+        const cartItemId = result.insertId;
+
+        if (cartProduct) {
+          const {
+            image_url,
+            product_name,
+            category_name,
+            sku,
+            attribute_name,
+            attribute_value,
+            attribute_unit,
+            price,
+            store_type,
+          } = cartProduct;
+
+          await connection.query(
+            `INSERT INTO cart_products 
+           (cart_item_id, product_id, image_url, product_name, category_name, sku, 
+            attribute_name, attribute_value, attribute_unit, price, store_type)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              cartItemId,
+              productId,
+              image_url,
+              product_name,
+              category_name,
+              sku,
+              attribute_name,
+              attribute_value,
+              attribute_unit,
+              price,
+              store_type || "online",
+            ]
+          );
+        }
       }
     } finally {
       connection.release();
