@@ -284,10 +284,14 @@ CREATE TABLE IF NOT EXISTS carts (
   id INT AUTO_INCREMENT PRIMARY KEY,
   uuid VARCHAR(255) NOT NULL UNIQUE,
   user_id INT NOT NULL,
+  store_type ENUM('online', 'offline') DEFAULT 'online',
+  cart_type ENUM('checkout', 'draft', 'wishlist', 'order') DEFAULT 'checkout',
+  cart_label VARCHAR(255), -- Auto-generated label e.g. draft-1
   deleted_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
+
 
 -- ===============================
 -- Cart Items Table
@@ -299,7 +303,6 @@ CREATE TABLE IF NOT EXISTS cart_items (
   product_uuid VARCHAR(255) NOT NULL,
   product_variant_id INT NOT NULL,
   quantity INT NOT NULL DEFAULT 1,
-  deleted_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE
@@ -320,8 +323,6 @@ CREATE TABLE IF NOT EXISTS cart_products (
   attribute_value VARCHAR(255) NOT NULL, -- Attribute Value
   attribute_unit VARCHAR(50), -- Attribute Unit
   price DECIMAL(10,2) NOT NULL, -- Price
-  store_type ENUM('online', 'offline') DEFAULT 'online', -- Store Type
-  deleted_at TIMESTAMP NULL DEFAULT NULL, -- Soft Delete
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (cart_item_id) REFERENCES cart_items(id) ON DELETE CASCADE

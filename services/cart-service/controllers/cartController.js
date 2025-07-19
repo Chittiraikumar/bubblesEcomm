@@ -4,35 +4,155 @@ const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
 
+// Helper: choose cart to work with
+async function resolveCartForAdd({ req, storeType, cartType, cartIdFromBody }) {
+  const userId = req.user.id; // employee or customer depending on token
+
+  // If cartId is explicitly provided (offline admin flow), use it.
+  if (cartIdFromBody) {
+    const cart = await cartModel.getCartById(cartIdFromBody);
+    if (cart) return cart;
+    throw new Error(`Cart ID ${cartIdFromBody} not found.`);
+  }
+
+  // Otherwise, online flow: get latest cart for this user.
+  let cart = await cartModel.getLatestCartForUser(userId);
+  if (cart) return cart;
+
+  // Create new (online if nothing passed)
+  const st = storeType || "online";
+  const ct = cartType || "checkout";
+  const created = await cartModel.createCart(userId, st, ct);
+  // If alreadyExists happens (shouldn't here), fetch that cart
+  if (created.alreadyExists) {
+    cart = await cartModel.getCartById(created.id);
+    return cart;
+  }
+  return { id: created.id, ...created };
+}
+
 const cartController = {
-  getCart: async (req, res) => {
+  // -----------------------------------
+  // CREATE CART (admin/offline or online explicit)
+  // -----------------------------------
+  createCart: async (req, res) => {
     try {
       const userId = req.user.id;
-      const cart = await cartModel.getCartByUserId(userId);
+      const { storeType, cartType } = req.body;
+      if (!userId || !storeType || !cartType) {
+        return res.status(400).json({
+          status: "error",
+          message: "userId, storeType, cartType required.",
+        });
+      }
+
+      const created = await cartModel.createCart(userId, storeType, cartType);
+
+      if (created.alreadyExists) {
+        return res.status(400).json({
+          status: "error",
+          message: created.message,
+          cart_id: created.id,
+        });
+      }
+
+      res.status(201).json(formatResponse("success", "Cart created", created));
+    } catch (err) {
+      console.error("❌ Create Cart Error:", err);
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: err.message,
+      });
+    }
+  },
+
+  // -----------------------------------
+  // LIST CARTS (admin/offline mgmt)
+  // GET /api/cart/list?storeType=offline&cartType=draft
+  // -----------------------------------
+  listCarts: async (req, res) => {
+    try {
+      const { storeType, cartType, userId, limit, offset } = req.query;
+      const carts = await cartModel.listCarts({
+        userId: userId ? Number(userId) : null,
+        storeType,
+        cartType,
+        limit,
+        offset,
+      });
+      res.status(200).json(formatResponse("success", "Carts fetched", carts));
+    } catch (err) {
+      console.error("❌ List Carts Error:", err);
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: err.message,
+      });
+    }
+  },
+
+  // -----------------------------------
+  // GET CART (online: current user; offline: use ?cartId=)
+  // -----------------------------------
+  getCart: async (req, res) => {
+    try {
+      const { cartId } = req.query;
+      let cart;
+
+      if (cartId) {
+        cart = await cartModel.getCartById(Number(cartId));
+      } else {
+        cart = await cartModel.getLatestCartForUser(req.user.id);
+      }
+
       if (!cart) {
         return res
           .status(200)
           .json(formatResponse("success", "Cart is empty", {}));
       }
+
       res.status(200).json(formatResponse("success", "Cart fetched", cart));
     } catch (error) {
       console.error("❌ Get Cart Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
     }
   },
 
+  // -----------------------------------
+  // ADD ITEM (supports online & offline)
+  // If offline, pass cartId in body.
+  // -----------------------------------
   addItem: async (req, res) => {
     try {
       const userId = req.user.id;
-      const { productId, productUUID, variantId, quantity, cartProduct } =
-        req.body;
+      const {
+        productId,
+        productUUID,
+        variantId,
+        quantity,
+        cartProduct,
+        cartId, // optional - required for offline flows
+        storeType, // optional - used if new cart needed
+        cartType, // optional - used if new cart needed
+      } = req.body;
 
-      let cart = await cartModel.getCartByUserId(userId);
+      // Resolve target cart (online auto or offline scripted)
+      const cart = await resolveCartForAdd({
+        req,
+        storeType,
+        cartType,
+        cartIdFromBody: cartId,
+      });
+
+      // let cart = await cartModel.getCartByUserId(userId);
 
       if (!cart) {
-        const newCart = await cartModel.createCart(userId);
+        const newCart = await cartModel.createCart(userId, storeType, cartType);
         cart = { id: newCart.id };
       }
 
@@ -45,19 +165,24 @@ const cartController = {
         cartProduct
       );
 
-      res.status(201).json({
-        status: "success",
-        message: "Item added to cart",
-      });
+      res
+        .status(201)
+        .json(
+          formatResponse("success", "Item added to cart", { cartId: cart.id })
+        );
     } catch (error) {
       console.error("❌ Add Item Error:", error);
       res.status(500).json({
         status: "error",
         message: "Internal Server Error",
+        error: error.message,
       });
     }
   },
 
+  // -----------------------------------
+  // UPDATE ITEM QUANTITY
+  // -----------------------------------
   updateItem: async (req, res) => {
     try {
       const { itemId } = req.params;
@@ -68,12 +193,10 @@ const cartController = {
           .status(400)
           .json({ status: "error", message: "Item ID is required" });
       }
-
       if (quantity <= 0) {
-        return res.status(400).json({
-          status: "error",
-          message: "Quantity must be greater than 0",
-        });
+        return res
+          .status(400)
+          .json({ status: "error", message: "Quantity must be > 0" });
       }
 
       const item = await cartModel.getCartItemById(itemId);
@@ -87,12 +210,17 @@ const cartController = {
       res.status(200).json(formatResponse("success", "Item quantity updated"));
     } catch (error) {
       console.error("❌ Update Item Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
     }
   },
 
+  // -----------------------------------
+  // DELETE ITEM
+  // -----------------------------------
   deleteItem: async (req, res) => {
     try {
       const { itemId } = req.params;
@@ -108,23 +236,43 @@ const cartController = {
       res.status(200).json(formatResponse("success", "Item removed from cart"));
     } catch (error) {
       console.error("❌ Delete Item Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
     }
   },
 
+  // -----------------------------------
+  // CLEAR CART (online: user's latest; offline: ?cartId=)
+  // -----------------------------------
   clearCart: async (req, res) => {
     try {
-      const userId = req.user.id;
-      const cart = await cartModel.getCartByUserId(userId);
-      if (cart) await cartModel.clearCart(cart.id);
+      const { cartId } = req.params;
+      let cart;
+
+      if (cartId) {
+        cart = await cartModel.getCartById(Number(cartId));
+      } else {
+        cart = await cartModel.getLatestCartForUser(req.user.id);
+      }
+
+      if (!cart) {
+        return res
+          .status(404)
+          .json({ status: "error", message: "Cart not found" });
+      }
+
+      await cartModel.clearCart(cart.id);
       res.status(200).json(formatResponse("success", "Cart cleared"));
     } catch (error) {
       console.error("❌ Clear Cart Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
     }
   },
 };
