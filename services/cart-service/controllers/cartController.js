@@ -130,6 +130,7 @@ const cartController = {
   addItem: async (req, res) => {
     try {
       const userId = req.user.id;
+      const storeType = req.body.cartProduct.store_type; // default to online
       const {
         productId,
         productUUID,
@@ -137,7 +138,6 @@ const cartController = {
         quantity,
         cartProduct,
         cartId, // optional - required for offline flows
-        storeType, // optional - used if new cart needed
         cartType, // optional - used if new cart needed
       } = req.body;
 
@@ -162,7 +162,8 @@ const cartController = {
         productUUID,
         variantId,
         quantity || 1,
-        cartProduct
+        cartProduct,
+        storeType
       );
 
       res

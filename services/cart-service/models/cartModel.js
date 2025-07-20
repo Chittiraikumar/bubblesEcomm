@@ -70,14 +70,13 @@ const cartModel = {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
-
       const [carts] = await connection.query(
         `SELECT * FROM carts WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
         [cartId]
       );
       if (!carts.length) return null;
-      const cart = carts[0];
 
+      const cart = carts[0];
       const [items] = await connection.query(
         `SELECT
            ci.id AS cart_item_id,
@@ -118,7 +117,6 @@ const cartModel = {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
-
       const [carts] = await connection.query(
         `SELECT * FROM carts
           WHERE user_id = ? AND store_type = "online" AND deleted_at IS NULL
@@ -129,7 +127,6 @@ const cartModel = {
       if (!carts.length) return null;
 
       const cart = carts[0];
-
       const [items] = await connection.query(
         `SELECT
            ci.id AS cart_item_id,
@@ -180,7 +177,6 @@ const cartModel = {
 
       const where = [];
       const params = [];
-
       if (userId != null) {
         where.push("user_id = ?");
         params.push(userId);
@@ -217,7 +213,6 @@ const cartModel = {
     const connection = await pool.getConnection();
     try {
       await connection.query(`USE ${process.env.DB_NAME}`);
-
       const [rows] = await connection.query(
         `SELECT
            ci.id AS cart_item_id,
@@ -245,7 +240,6 @@ const cartModel = {
          LIMIT 1`,
         [itemId]
       );
-
       return rows[0] || null;
     } finally {
       connection.release();
@@ -261,17 +255,40 @@ const cartModel = {
     productUUID,
     variantId,
     quantity,
-    cartProduct
+    cartProduct,
+    storeType
   ) => {
     const connection = await pool.getConnection();
     try {
+      // 2. Check stock in product DB
+      await connection.query(`USE ${process.env.PRODUCT_DB_NAME}`);
+      const [stockRows] = await connection.query(
+        `SELECT store_type, (SUM(stock_in) - SUM(stock_out)) AS available_stock
+         FROM product_inventory
+         WHERE variant_id = ?
+         GROUP BY store_type`,
+        [variantId]
+      );
+      const stockMap = { online: 0, offline: 0 };
+      for (const r of stockRows)
+        stockMap[r.store_type] = r.available_stock || 0;
+      const availableStock = stockMap[storeType] || 0;
+
+      // 3. Switch back to cart DB
       await connection.query(`USE ${process.env.DB_NAME}`);
 
-      // If same variant already there, increment qty
+      // Check if variant already in cart
       const [existing] = await connection.query(
-        `SELECT id FROM cart_items WHERE cart_id = ? AND product_variant_id = ?`,
+        `SELECT id, quantity FROM cart_items WHERE cart_id = ? AND product_variant_id = ?`,
         [cartId, variantId]
       );
+
+      const currentQty = existing.length ? existing[0].quantity : 0;
+      if (currentQty + quantity > availableStock) {
+        throw new Error(
+          `Only ${availableStock} units available for this variant. You already have ${currentQty} in cart.`
+        );
+      }
 
       if (existing.length) {
         await connection.query(
@@ -281,7 +298,6 @@ const cartModel = {
         return existing[0].id;
       }
 
-      // Insert new cart item
       const [result] = await connection.query(
         `INSERT INTO cart_items (cart_id, product_id, product_uuid, product_variant_id, quantity)
          VALUES (?, ?, ?, ?, ?)`,
@@ -289,7 +305,6 @@ const cartModel = {
       );
       const cartItemId = result.insertId;
 
-      // Insert product snapshot
       if (cartProduct) {
         const {
           image_url,
@@ -321,19 +336,48 @@ const cartModel = {
           ]
         );
       }
-
       return cartItemId;
     } finally {
       connection.release();
     }
   },
 
-  // -------------------------------------------------
-  // UPDATE ITEM QTY
-  // -------------------------------------------------
+  // UPDATE ITEM QTY (with stock validation)
   updateItemQuantity: async (itemId, quantity) => {
     const connection = await pool.getConnection();
     try {
+      await connection.query(`USE ${process.env.DB_NAME}`);
+      const [items] = await connection.query(
+        `SELECT ci.*, c.store_type
+           FROM cart_items ci
+           JOIN carts c ON ci.cart_id = c.id
+          WHERE ci.id = ? LIMIT 1`,
+        [itemId]
+      );
+      if (!items.length) throw new Error(`Cart item ${itemId} not found.`);
+      const item = items[0];
+
+      // Check stock
+      await connection.query(`USE ${process.env.PRODUCT_DB_NAME}`);
+      const [stockRows] = await connection.query(
+        `SELECT store_type, (SUM(stock_in) - SUM(stock_out)) AS available_stock
+         FROM product_inventory
+         WHERE variant_id = ?
+         GROUP BY store_type`,
+        [item.product_variant_id]
+      );
+      const stockMap = { online: 0, offline: 0 };
+      for (const r of stockRows)
+        stockMap[r.store_type] = r.available_stock || 0;
+      const availableStock = stockMap[item.store_type] || 0;
+
+      if (quantity > availableStock) {
+        throw new Error(
+          `Only ${availableStock} units available in ${item.store_type} store.`
+        );
+      }
+
+      // Switch back to cart DB
       await connection.query(`USE ${process.env.DB_NAME}`);
       await connection.query(
         `UPDATE cart_items SET quantity = ? WHERE id = ?`,
@@ -344,9 +388,7 @@ const cartModel = {
     }
   },
 
-  // -------------------------------------------------
   // DELETE ITEM
-  // -------------------------------------------------
   deleteItem: async (itemId) => {
     const connection = await pool.getConnection();
     try {
@@ -361,9 +403,7 @@ const cartModel = {
     }
   },
 
-  // -------------------------------------------------
   // CLEAR CART
-  // -------------------------------------------------
   clearCart: async (cartId) => {
     const connection = await pool.getConnection();
     try {
