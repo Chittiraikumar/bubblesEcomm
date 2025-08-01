@@ -57,5 +57,16 @@ module.exports = {
         PORT: 5004,
       },
     },
+    {
+      name: "checkout-service",
+      script: "./services/checkout-service/server.js",
+      instances: "1",
+      exec_mode: "cluster",
+      watch: true,
+      env: {
+        NODE_ENV: "development",
+        PORT: 5005,
+      },
+    },
   ],
 };
