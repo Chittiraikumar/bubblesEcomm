@@ -148,6 +148,7 @@ const checkoutController = {
     try {
       const { orderId } = req.params;
       const { amount, paymentMethodCode, paymentRef } = req.body;
+      const userId = req.user?.id;
 
       if (!amount || !paymentMethodCode) {
         return res
@@ -159,6 +160,7 @@ const checkoutController = {
 
       const result = await orderModel.recordPayment({
         orderId,
+        userId,
         amount,
         paymentMethodCode,
         paymentRef,
