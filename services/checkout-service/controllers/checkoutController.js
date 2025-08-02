@@ -1,10 +1,10 @@
 const orderModel = require("../models/checkoutModel");
-const cartModel = require("../../cart-service/models/cartModel"); // <-- adjust path!
 const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
+const pool = require("../database/db-config");
 
-/* extract minimal shipping/billing snapshot from request body */
+/* Extract minimal shipping/billing snapshot from request body */
 function normalizeAddress(bodyAddr) {
   if (!bodyAddr) return null;
   return {
@@ -25,14 +25,28 @@ function normalizeAddress(bodyAddr) {
   };
 }
 
+// ➕ Add this utility function for checking existing addresses
+async function findMatchingCustomerAddress({ userId, addr }) {
+  const connection = await pool.getConnection();
+
+  try {
+    await connection.query(`USE ${process.env.DB_NAME}`);
+    const [rows] = await connection.query(
+      `SELECT id FROM order_addresses
+       WHERE user_id = ? AND contact_name = ? AND phone = ? AND addr_line1 = ? AND postal_code = ? LIMIT 1`,
+      [userId, addr.contact_name, addr.phone, addr.addr_line1, addr.postal_code]
+    );
+    return rows.length ? rows[0].id : null;
+  } finally {
+    connection.release();
+  }
+}
+
 const checkoutController = {
-  /* -------------------------------------------
-   * POST /api/orders/checkout
-   * body: { cartId, shippingAddress?, billingAddress? }
-   * ------------------------------------------- */
+  /* Checkout - create order from cart */
   checkout: async (req, res) => {
     try {
-      const userId = req.user.id;
+      const userId = req.user?.id;
       const { cartId, shippingAddress, billingAddress } = req.body;
 
       if (!cartId) {
@@ -41,31 +55,80 @@ const checkoutController = {
           .json(formatResponse("error", "cartId is required"));
       }
 
-      // Pull full cart (already enriched with product snapshot fields)
-      const cart = await cartModel.getCartById(cartId);
+      const cartst = await orderModel.getCartById(cartId);
+      if (!cartst) {
+        return res
+          .status(404)
+          .json(
+            formatResponse(
+              "error",
+              "No Active Cart Please add item to cart",
+              {}
+            )
+          );
+      }
+
+      if (!cartst || !cartst.items?.length) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Cart is empty or invalid"));
+      }
+
+      const cart = {
+        id: cartId,
+        cart_label: cartst.cart_label,
+        store_type: cartst.store_type,
+        items: cartst.items,
+      };
+
       if (!cart || !cart.items?.length) {
         return res
           .status(400)
           .json(formatResponse("error", "Cart is empty", {}));
       }
 
-      // Build snapshot addresses
       const shipSnap = normalizeAddress(shippingAddress);
       const billSnap = normalizeAddress(billingAddress);
 
-      // create order
+      // ✅ Attempt to re-use customer address
+      if (shipSnap) {
+        const existingShipId = await findMatchingCustomerAddress({
+          userId,
+          addr: shipSnap,
+        });
+        if (existingShipId) {
+          shipSnap.source_customer_address_id = existingShipId;
+        }
+      }
+
+      if (billSnap) {
+        const existingBillId = await findMatchingCustomerAddress({
+          userId,
+          addr: billSnap,
+        });
+        if (existingBillId) {
+          billSnap.source_customer_address_id = existingBillId;
+        }
+      }
+
       const created = await orderModel.createOrderFromCart({
         userId,
-        placedBy: req.user.id, // same as user for online; for POS override
-        storeId: req.user.storeId || null,
-        cart,
+        placedBy: userId,
+        storeId: req.user?.storeId || null,
+        items: cart.items,
         shippingAddress: shipSnap,
         billingAddress: billSnap,
+        cartId: cart.id,
+        cartLabel: cart.cart_label,
+        storeType: cart.store_type,
+        channel: req.user?.channel || "web",
       });
 
       if (created.error) {
         return res.status(400).json(formatResponse("error", created.error));
       }
+
+      // ✅ Mark cart as used (soft delete)
 
       return res
         .status(201)
@@ -80,10 +143,7 @@ const checkoutController = {
     }
   },
 
-  /* -------------------------------------------
-   * POST /api/orders/:orderId/payment
-   * body: { amount, paymentMethodCode, paymentRef? }
-   * ------------------------------------------- */
+  /* Record Payment */
   recordPayment: async (req, res) => {
     try {
       const { orderId } = req.params;
@@ -121,82 +181,18 @@ const checkoutController = {
     }
   },
 
-  /* -------------------------------------------
-   * POST /api/orders/:orderId/shipment
-   * body: { carrier?, trackingNumber?, notes? }
-   * ------------------------------------------- */
-  createShipment: async (req, res) => {
-    try {
-      const { orderId } = req.params;
-      const { carrier, trackingNumber, notes } = req.body;
-      const result = await orderModel.createShipment({
-        orderId,
-        carrier,
-        trackingNumber,
-        notes,
-      });
-      if (result.error) {
-        return res.status(400).json(formatResponse("error", result.error));
-      }
-      return res
-        .status(201)
-        .json(formatResponse("success", "Shipment created", result));
-    } catch (err) {
-      console.error("❌ Create Shipment Error:", err);
-      return res.status(500).json(
-        formatResponse("error", "Internal Server Error", {
-          error: err.message,
-        })
-      );
-    }
-  },
-
-  /* -------------------------------------------
-   * PATCH /api/orders/shipment/:shipmentId/status
-   * body: { status, message? }
-   * ------------------------------------------- */
-  updateShipmentStatus: async (req, res) => {
-    try {
-      const { shipmentId } = req.params;
-      const { status, message } = req.body;
-      if (!status) {
-        return res
-          .status(400)
-          .json(formatResponse("error", "status is required"));
-      }
-      const result = await orderModel.updateShipmentStatus({
-        shipmentId,
-        toStatus: status,
-        message,
-      });
-      if (result.error) {
-        return res.status(400).json(formatResponse("error", result.error));
-      }
-      return res
-        .status(200)
-        .json(formatResponse("success", "Shipment status updated", result));
-    } catch (err) {
-      console.error("❌ Update Shipment Status Error:", err);
-      return res.status(500).json(
-        formatResponse("error", "Internal Server Error", {
-          error: err.message,
-        })
-      );
-    }
-  },
-
-  /* -------------------------------------------
-   * GET /api/orders/:orderId
-   * ------------------------------------------- */
+  /* Get Order */
   getOrder: async (req, res) => {
     try {
       const { orderId } = req.params;
       const order = await orderModel.getOrderById(orderId);
+
       if (!order) {
         return res
           .status(404)
           .json(formatResponse("error", "Order not found", {}));
       }
+
       return res
         .status(200)
         .json(formatResponse("success", "Order fetched", order));
@@ -210,14 +206,12 @@ const checkoutController = {
     }
   },
 
-  /* -------------------------------------------
-   * GET /api/orders
-   * query: ?storeType=&status=
-   * ------------------------------------------- */
+  /* List Orders */
   listOrders: async (req, res) => {
     try {
-      const userId = req.user.id;
+      const userId = req.user?.id;
       const { storeType, status, limit, offset } = req.query;
+
       const orders = await orderModel.listOrders({
         userId,
         storeType,
@@ -225,6 +219,7 @@ const checkoutController = {
         limit,
         offset,
       });
+
       return res
         .status(200)
         .json(formatResponse("success", "Orders fetched", orders));
@@ -238,26 +233,87 @@ const checkoutController = {
     }
   },
 
-  /* -------------------------------------------
-   * PATCH /api/orders/:orderId/cancel
-   * ------------------------------------------- */
+  /* Cancel Order */
   cancelOrder: async (req, res) => {
     try {
       const { orderId } = req.params;
       const { note } = req.body;
+
       const result = await orderModel.cancelOrder({
         orderId,
         note,
-        changedBy: req.user.id,
+        changedBy: req.user?.id || 1,
       });
+
       if (result.error) {
         return res.status(400).json(formatResponse("error", result.error));
       }
+
       return res
         .status(200)
         .json(formatResponse("success", "Order cancelled", result));
     } catch (err) {
       console.error("❌ Cancel Order Error:", err);
+      return res.status(500).json(
+        formatResponse("error", "Internal Server Error", {
+          error: err.message,
+        })
+      );
+    }
+  },
+
+  /* Create Shipment */
+  createShipment: async (req, res) => {
+    try {
+      const { orderId } = req.params;
+      const { items, carrierCode, trackingNumber } = req.body;
+
+      // Mock implementation for now
+      const result = await orderModel.createShipment({
+        orderId,
+        carrier: carrierCode,
+        trackingNumber,
+        notes: req.body.notes || null,
+      });
+
+      if (result.error) {
+        return res.status(400).json(formatResponse("error", result.error));
+      }
+
+      return res
+        .status(201)
+        .json(formatResponse("success", "Shipment created", result));
+    } catch (err) {
+      console.error("❌ Create Shipment Error:", err);
+      return res.status(500).json(
+        formatResponse("error", "Internal Server Error", {
+          error: err.message,
+        })
+      );
+    }
+  },
+
+  /* Update Shipment Status */
+  updateShipmentStatus: async (req, res) => {
+    try {
+      const { shipmentId } = req.params;
+      const { status, note } = req.body;
+
+      const result = await orderModel.updateShipmentStatus({
+        shipmentId,
+        toStatus: status,
+        message: note,
+      });
+
+      if (result.error) {
+        return res.status(400).json(formatResponse("error", result.error));
+      }
+
+      return res
+        .status(200)
+        .json(formatResponse("success", "Shipment status updated", result));
+    } catch (err) {
+      console.error("❌ Update Shipment Status Error:", err);
       return res.status(500).json(
         formatResponse("error", "Internal Server Error", {
           error: err.message,
