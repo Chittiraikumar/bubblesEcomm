@@ -417,11 +417,11 @@ const checkoutModel = {
       `,
         [
           orderId,
-          order.user_id,
+          userId,
           order.status,
           newStatus,
           `Payment captured ${amount}`,
-          order.user_id,
+          userId,
         ]
       );
 
@@ -533,11 +533,12 @@ const checkoutModel = {
         await connection.query(
           `
           INSERT INTO invoice_items
-            (invoice_id, order_item_id, description, quantity, price, line_subtotal, line_total)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+            (invoice_id, user_id, order_item_id, description, quantity, price, line_subtotal, line_total)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `,
           [
             invoiceId,
+            userId,
             it.id,
             it.product_name,
             it.quantity,
@@ -559,13 +560,22 @@ const checkoutModel = {
 
       // History
       await connection.query(`USE ${process.env.DB_NAME}`);
+
       await connection.query(
         `
         INSERT INTO order_history
-          (order_id, action, note)
-        VALUES (?, 'invoice', ?)
+          (order_id, user_id, action, from_status, to_status, note, changed_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `,
-        [orderId, `Invoice ${invoiceNumber} created.`]
+        [
+          orderId,
+          userId,
+          `Invoice ${invoiceNumber} created.`,
+          `paid`,
+          `paid`,
+          `Invoice Created for the user ${userId} and the Invoice # is ${invoiceNumber}`,
+          userId,
+        ]
       );
 
       if (ownConn) {
