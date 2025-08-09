@@ -392,35 +392,45 @@ const cartModel = {
       await connection.query(`USE ${process.env.DB_NAME}`);
       const [items] = await connection.query(
         `SELECT ci.*, c.store_type
-           FROM cart_items ci
-           JOIN carts c ON ci.cart_id = c.id
-          WHERE ci.id = ? LIMIT 1`,
+         FROM cart_items ci
+         JOIN carts c ON ci.cart_id = c.id
+        WHERE ci.id = ? LIMIT 1`,
         [itemId]
       );
-      if (!items.length) throw new Error(`Cart item ${itemId} not found.`);
-      const item = items[0];
 
-      // Check stock
+      if (!items.length) {
+        throw new Error(`Cart item ${itemId} not found.`);
+      }
+
+      const item = items[0];
+      const storeType = item.store_type; // 'online' or 'offline'
+
+      // Check stock for this variant in both store types
       await connection.query(`USE ${process.env.PRODUCT_DB_NAME}`);
       const [stockRows] = await connection.query(
-        `SELECT store_type, (SUM(stock_in) - SUM(stock_out)) AS available_stock
+        `SELECT store_type, 
+              COALESCE(SUM(stock_in),0) - COALESCE(SUM(stock_out),0) AS available_stock
          FROM product_inventory
-         WHERE variant_id = ?
-         GROUP BY store_type`,
+        WHERE variant_id = ?
+        GROUP BY store_type`,
         [item.product_variant_id]
       );
-      const stockMap = { online: 0, offline: 0 };
-      for (const r of stockRows)
-        stockMap[r.store_type] = r.available_stock || 0;
-      const availableStock = stockMap[item.store_type] || 0;
 
+      const stockMap = { online: 0, offline: 0 };
+      for (const r of stockRows) {
+        stockMap[r.store_type] = r.available_stock || 0;
+      }
+
+      const availableStock = stockMap[storeType] || 0;
+
+      // Validate quantity against that store type's available stock
       if (quantity > availableStock) {
         throw new Error(
-          `Only ${availableStock} units available in ${item.store_type} store.`
+          `Only ${availableStock} unit(s) available in ${storeType} store.`
         );
       }
 
-      // Switch back to cart DB
+      // Switch back to cart DB and update
       await connection.query(`USE ${process.env.DB_NAME}`);
       await connection.query(
         `UPDATE cart_items SET quantity = ? WHERE id = ?`,
