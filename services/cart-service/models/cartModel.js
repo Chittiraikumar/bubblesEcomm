@@ -110,6 +110,47 @@ const cartModel = {
     }
   },
 
+  getCartProductBycartId: async (cartId) => {
+    const connection = await pool.getConnection();
+    try {
+      await connection.query(`USE ${process.env.DB_NAME}`);
+
+      // Check cart exists
+      const [carts] = await connection.query(
+        `SELECT * FROM carts WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [cartId]
+      );
+      if (!carts.length) return null;
+      const cart = carts[0];
+
+      // Join cart_items + cart_products to fetch full info
+      const [items] = await connection.query(
+        `SELECT 
+         ci.id AS cart_item_id,
+         ci.product_id,
+         ci.product_uuid,
+         ci.product_variant_id,
+         ci.quantity,
+         cp.image_url,
+         cp.product_name,
+         cp.category_name,
+         cp.sku,
+         cp.attribute_name,
+         cp.attribute_value,  
+         cp.attribute_unit,
+         cp.price
+       FROM cart_items ci
+       LEFT JOIN cart_products cp ON cp.cart_item_id = ci.id
+       WHERE ci.cart_id = ?`,
+        [cartId]
+      );
+
+      return { ...cart, items };
+    } finally {
+      connection.release();
+    }
+  },
+
   // -------------------------------------------------
   // GET LATEST CART FOR USER (ONLINE UX)
   // -------------------------------------------------
@@ -269,6 +310,8 @@ const cartModel = {
          GROUP BY store_type`,
         [variantId]
       );
+      console.log("Stock rows:", stockRows);
+
       const stockMap = { online: 0, offline: 0 };
       for (const r of stockRows)
         stockMap[r.store_type] = r.available_stock || 0;

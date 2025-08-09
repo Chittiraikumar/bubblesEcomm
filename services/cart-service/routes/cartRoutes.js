@@ -26,4 +26,8 @@ router.get("/view", verifyToken, cartController.getCart); // same getCart handle
 
 router.delete("/clear/:cartId", verifyToken, cartController.clearCart); // Clear a specific cart by ID (admin or offline management)
 
+router.get("/by-type/:cartType", verifyToken, cartController.getCartsByType);
+router.get("/items/:cartId", verifyToken, cartController.getCartItems);
+router.get("/products/:cartId", verifyToken, cartController.getCartProducts);
+
 module.exports = router;

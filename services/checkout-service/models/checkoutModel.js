@@ -107,9 +107,18 @@ async function softDeleteCart(cartId) {
 
   try {
     await connection.query(`USE ${process.env.CART_DB_NAME}`);
-    await connection.query(`UPDATE carts SET deleted_at = NOW() WHERE id = ?`, [
-      cartId,
-    ]);
+    await connection.query(
+      `UPDATE carts SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
+      [cartId]
+    );
+    await connection.query(
+      `UPDATE cart_items SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
+      [cartId]
+    );
+    await connection.query(
+      `UPDATE cart_products SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
+      [cartId]
+    );
   } finally {
     connection.release();
   }

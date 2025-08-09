@@ -130,15 +130,21 @@ const cartController = {
   addItem: async (req, res) => {
     try {
       const userId = req.user.id;
-      const storeType = req.body.cartProduct.store_type; // default to online
+      const storeType = req.body.store_type; // default to online
+      console.log(
+        "Adding item to cart for user:",
+        userId,
+        "storeType:",
+        storeType
+      );
       const {
         productId,
         productUUID,
         variantId,
         quantity,
         cartProduct,
-        cartId, // optional - required for offline flows
-        cartType, // optional - used if new cart needed
+        cartId,
+        cartType,
       } = req.body;
 
       // Resolve target cart (online auto or offline scripted)
@@ -269,6 +275,90 @@ const cartController = {
       res.status(200).json(formatResponse("success", "Cart cleared"));
     } catch (error) {
       console.error("❌ Clear Cart Error:", error);
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
+    }
+  },
+  getCartsByType: async (req, res) => {
+    try {
+      const userId = req.user.id;
+      const { cartType } = req.params;
+
+      const carts = await cartModel.listCarts({
+        userId,
+        cartType,
+      });
+
+      res.status(200).json(formatResponse("success", "Carts fetched", carts));
+    } catch (error) {
+      console.error("❌ Get Carts By Type Error:", error);
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
+    }
+  },
+  getCartItems: async (req, res) => {
+    try {
+      const { cartId } = req.params;
+      const cart = await cartModel.getCartById(Number(cartId));
+
+      if (!cart) {
+        return res.status(404).json({
+          status: "error",
+          message: "Cart not found",
+        });
+      }
+
+      res
+        .status(200)
+        .json(
+          formatResponse("success", "Cart items fetched", cart.items || [])
+        );
+    } catch (error) {
+      console.error("❌ Get Cart Items Error:", error);
+      res.status(500).json({
+        status: "error",
+        message: "Internal Server Error",
+        error: error.message,
+      });
+    }
+  },
+  getCartProducts: async (req, res) => {
+    try {
+      const { cartId } = req.params;
+      const cart = await cartModel.getCartProductBycartId(Number(cartId));
+
+      if (!cart) {
+        return res.status(404).json({
+          status: "error",
+          message: "Cart not found",
+        });
+      }
+
+      const products = (cart.items || []).map((item) => ({
+        cartItemId: item.cart_item_id,
+        productId: item.product_id,
+        variantId: item.product_variant_id,
+        quantity: item.quantity,
+        productName: item.product_name,
+        sku: item.sku,
+        imageUrl: item.image_url,
+        attributeName: item.attribute_name,
+        attributeValue: item.attribute_value,
+        attributeUnit: item.attribute_unit,
+        price: item.price,
+      }));
+      console.log("Fetched products:", cart);
+      res
+        .status(200)
+        .json(formatResponse("success", "Cart products fetched", products));
+    } catch (error) {
+      console.error("❌ Get Cart Products Error:", error);
       res.status(500).json({
         status: "error",
         message: "Internal Server Error",
