@@ -188,13 +188,13 @@ const checkoutModel = {
       const orderUUID = uuidv4();
       const [orderRes] = await connection.query(
         `
-        INSERT INTO orders
-          (uuid, user_id, placed_by, store_id,
-           cart_id, cart_label, store_type, channel,
-           status, payment_status, currency,
-           subtotal, tax_total, shipping_total, discount_total, grand_total)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', 'unpaid', ?, ?, ?, ?, ?, ?)
-      `,
+      INSERT INTO orders
+        (uuid, user_id, placed_by, store_id,
+         cart_id, cart_label, store_type, channel,
+         status, payment_status, currency,
+         subtotal, tax_total, shipping_total, discount_total, grand_total)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', 'unpaid', ?, ?, ?, ?, ?, ?)
+    `,
         [
           orderUUID,
           userId,
@@ -223,67 +223,141 @@ const checkoutModel = {
 
       // 5. Address snapshots
       let shippingAddressId = null;
-      if (shippingAddress) {
-        const [sRes] = await connection.query(
-          `
+      let billingAddressId = null;
+
+      if (storeType === "offline") {
+        // Offline checkout — addresses optional
+        if (shippingAddress) {
+          const [sRes] = await connection.query(
+            `
             INSERT INTO order_addresses
               (order_id, user_id, address_type, contact_name, phone, email,
                addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
                latitude, longitude, source_customer_address_id, source_store_id)
             VALUES (?, ?, 'shipping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `,
-          [
-            orderId,
-            userId,
-            shippingAddress.contact_name,
-            shippingAddress.phone,
-            shippingAddress.email || null,
-            shippingAddress.addr_line1,
-            shippingAddress.addr_line2 || null,
-            shippingAddress.addr_line3 || null,
-            shippingAddress.city,
-            shippingAddress.state,
-            shippingAddress.postal_code,
-            shippingAddress.country || "India",
-            shippingAddress.latitude || null,
-            shippingAddress.longitude || null,
-            shippingAddress.source_customer_address_id || null,
-            shippingAddress.source_store_id || null,
-          ]
-        );
-        shippingAddressId = sRes.insertId;
-      }
-
-      let billingAddressId = null;
-      if (billingAddress) {
-        const [bRes] = await connection.query(
-          `
+            [
+              orderId,
+              userId,
+              shippingAddress.contact_name,
+              shippingAddress.phone,
+              shippingAddress.email || null,
+              shippingAddress.addr_line1,
+              shippingAddress.addr_line2 || null,
+              shippingAddress.addr_line3 || null,
+              shippingAddress.city,
+              shippingAddress.state,
+              shippingAddress.postal_code,
+              shippingAddress.country || "India",
+              shippingAddress.latitude || null,
+              shippingAddress.longitude || null,
+              shippingAddress.source_customer_address_id || null,
+              shippingAddress.source_store_id || null,
+            ]
+          );
+          shippingAddressId = sRes.insertId;
+        }
+        if (billingAddress) {
+          const [bRes] = await connection.query(
+            `
             INSERT INTO order_addresses
               (order_id, user_id, address_type, contact_name, phone, email,
                addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
                latitude, longitude, source_customer_address_id, source_store_id)
             VALUES (?, ?, 'billing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `,
-          [
-            orderId,
-            userId,
-            billingAddress.contact_name,
-            billingAddress.phone,
-            billingAddress.email || null,
-            billingAddress.addr_line1,
-            billingAddress.addr_line2 || null,
-            billingAddress.addr_line3 || null,
-            billingAddress.city,
-            billingAddress.state,
-            billingAddress.postal_code,
-            billingAddress.country || "India",
-            billingAddress.latitude || null,
-            billingAddress.longitude || null,
-            billingAddress.source_customer_address_id || null,
-            billingAddress.source_store_id || null,
-          ]
-        );
-        billingAddressId = bRes.insertId;
+            [
+              orderId,
+              userId,
+              billingAddress.contact_name,
+              billingAddress.phone,
+              billingAddress.email || null,
+              billingAddress.addr_line1,
+              billingAddress.addr_line2 || null,
+              billingAddress.addr_line3 || null,
+              billingAddress.city,
+              billingAddress.state,
+              billingAddress.postal_code,
+              billingAddress.country || "India",
+              billingAddress.latitude || null,
+              billingAddress.longitude || null,
+              billingAddress.source_customer_address_id || null,
+              billingAddress.source_store_id || null,
+            ]
+          );
+          billingAddressId = bRes.insertId;
+        }
+      } else {
+        // Online checkout — must have addresses, reuse if ID provided
+        if (shippingAddress?.source_customer_address_id) {
+          shippingAddressId = shippingAddress.source_customer_address_id;
+        } else if (shippingAddress) {
+          const [sRes] = await connection.query(
+            `
+            INSERT INTO order_addresses
+              (order_id, user_id, address_type, contact_name, phone, email,
+               addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
+               latitude, longitude, source_customer_address_id, source_store_id)
+            VALUES (?, ?, 'shipping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+            [
+              orderId,
+              userId,
+              shippingAddress.contact_name,
+              shippingAddress.phone,
+              shippingAddress.email || null,
+              shippingAddress.addr_line1,
+              shippingAddress.addr_line2 || null,
+              shippingAddress.addr_line3 || null,
+              shippingAddress.city,
+              shippingAddress.state,
+              shippingAddress.postal_code,
+              shippingAddress.country || "India",
+              shippingAddress.latitude || null,
+              shippingAddress.longitude || null,
+              null, // no source_customer_address_id if creating fresh
+              shippingAddress.source_store_id || null,
+            ]
+          );
+          shippingAddressId = sRes.insertId;
+        } else {
+          throw new Error("Shipping address is required for online checkout.");
+        }
+
+        if (billingAddress?.source_customer_address_id) {
+          billingAddressId = billingAddress.source_customer_address_id;
+        } else if (billingAddress) {
+          const [bRes] = await connection.query(
+            `
+            INSERT INTO order_addresses
+              (order_id, user_id, address_type, contact_name, phone, email,
+               addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
+               latitude, longitude, source_customer_address_id, source_store_id)
+            VALUES (?, ?, 'billing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+            [
+              orderId,
+              userId,
+              billingAddress.contact_name,
+              billingAddress.phone,
+              billingAddress.email || null,
+              billingAddress.addr_line1,
+              billingAddress.addr_line2 || null,
+              billingAddress.addr_line3 || null,
+              billingAddress.city,
+              billingAddress.state,
+              billingAddress.postal_code,
+              billingAddress.country || "India",
+              billingAddress.latitude || null,
+              billingAddress.longitude || null,
+              null, // no source_customer_address_id if creating fresh
+              billingAddress.source_store_id || null,
+            ]
+          );
+          billingAddressId = bRes.insertId;
+        } else {
+          throw new Error("Billing address is required for online checkout.");
+        }
       }
 
       if (shippingAddressId || billingAddressId) {
@@ -300,12 +374,12 @@ const checkoutModel = {
 
         await connection.query(
           `
-          INSERT INTO order_items
-            (order_id, user_id, cart_item_id, product_id, product_uuid, product_variant_id,
-             sku, product_name, category_name, attribute_name, attribute_value,
-             attribute_unit, image_url, quantity, price, line_subtotal, line_total)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `,
+        INSERT INTO order_items
+          (order_id, user_id, cart_item_id, product_id, product_uuid, product_variant_id,
+           sku, product_name, category_name, attribute_name, attribute_value,
+           attribute_unit, image_url, quantity, price, line_subtotal, line_total)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
           [
             orderId,
             userId,
@@ -331,10 +405,10 @@ const checkoutModel = {
       // 7. History
       await connection.query(
         `
-        INSERT INTO order_history
-          (order_id, user_id, action, from_status, to_status, note, changed_by)
-        VALUES (?, ?, 'created', NULL, 'pending_payment', 'Order created from cart', ?)
-      `,
+      INSERT INTO order_history
+        (order_id, user_id, action, from_status, to_status, note, changed_by)
+      VALUES (?, ?, 'created', NULL, 'pending_payment', 'Order created from cart', ?)
+    `,
         [orderId, userId, placedBy]
       );
 
@@ -375,7 +449,7 @@ const checkoutModel = {
       await connection.query(`USE ${process.env.DB_NAME}`);
 
       const [orders] = await connection.query(
-        `SELECT * FROM orders WHERE id=? AND deleted_at IS NULL FOR UPDATE`,
+        `SELECT * FROM orders WHERE id =? AND deleted_at IS NULL AND NOT (payment_status <=> 'paid') FOR UPDATE`,
         [orderId]
       );
 
@@ -605,70 +679,98 @@ const checkoutModel = {
   /* ---------------------------------------------------
    * Create Shipment (ordered/packed)
    * --------------------------------------------------- */
-  createShipment: async ({
-    orderId,
-    carrier,
-    trackingNumber,
-    notes = null,
-  }) => {
+  createShipment: async ({ orderId, userId, shipmentData }) => {
     const connection = await pool.getConnection();
+
     try {
+      await connection.beginTransaction();
       await connection.query(`USE ${process.env.DB_NAME}`);
-      // ensure order exists & not cancelled
+
+      // Validate order
       const [orders] = await connection.query(
-        `SELECT * FROM orders WHERE id=? AND deleted_at IS NULL FOR UPDATE`,
+        `SELECT * FROM orders WHERE id = ? AND deleted_at IS NULL FOR UPDATE`,
         [orderId]
       );
+
       if (!orders.length) {
         await connection.rollback();
         return { error: "Order not found." };
       }
+
       const order = orders[0];
 
-      // insert shipment
-      const [shipRes] = await connection.query(
-        `
-        INSERT INTO shipments
-          (order_id, carrier, tracking_number, status, notes)
-        VALUES (?, ?, ?, 'ordered', ?)
-      `,
-        [orderId, carrier || null, trackingNumber || null, notes]
-      );
-      const shipmentId = shipRes.insertId;
+      if (order.status_code === "cancelled") {
+        await connection.rollback();
+        return { error: "Cannot create shipment for a cancelled order." };
+      }
 
-      // optionally update order.status -> processing if currently paid
-      let newStatus = order.status;
-      if (order.status === "paid") {
-        newStatus = "processing";
+      // Generate shipment ID
+      const shipmentId = uuidv4();
+
+      // Insert shipment record
+      await connection.query(
+        `INSERT INTO shipments 
+        (id, order_id, status_code, tracking_number, carrier, created_by, created_at) 
+       VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+        [
+          shipmentId,
+          orderId,
+          shipmentData.status_code || "ordered",
+          shipmentData.tracking_number || null,
+          shipmentData.carrier || null,
+          userId,
+        ]
+      );
+
+      // Insert shipment items
+      if (shipmentData.items && shipmentData.items.length) {
+        const shipmentItemsValues = shipmentData.items.map((item) => [
+          uuidv4(),
+          shipmentId,
+          item.order_product_id,
+          item.quantity,
+        ]);
+
         await connection.query(
-          `UPDATE orders SET status='processing' WHERE id=?`,
-          [orderId]
-        );
-        await connection.query(
-          `
-          INSERT INTO order_history
-            (order_id, action, from_status, to_status, note)
-          VALUES (?, 'status', ?, 'processing', 'Shipment created; order in processing')
-        `,
-          [orderId, order.status]
+          `INSERT INTO shipment_items 
+          (id, shipment_id, order_product_id, quantity) 
+         VALUES ?`,
+          [shipmentItemsValues]
         );
       }
 
-      // shipment_events
+      // Add order history entry
       await connection.query(
-        `
-        INSERT INTO shipment_events
-          (shipment_id, event_status, message)
-        VALUES (?, 'ordered', 'Shipment created')
-      `,
-        [shipmentId]
+        `INSERT INTO order_histories 
+        (id, order_id, action, notes, created_by, created_at) 
+       VALUES (?, ?, ?, ?, ?, NOW())`,
+        [
+          uuidv4(),
+          orderId,
+          "shipment_created",
+          `Shipment ${shipmentId} created with status ${
+            shipmentData.status_code || "ordered"
+          }`,
+          userId,
+        ]
       );
 
       await connection.commit();
-      return { id: shipmentId, status: "ordered" };
-    } catch (err) {
+
+      // Fetch and return shipment details
+      const [shipmentDetails] = await connection.query(
+        `SELECT s.*, si.order_product_id, si.quantity
+       FROM shipments s
+       LEFT JOIN shipment_items si ON s.id = si.shipment_id
+       WHERE s.id = ?`,
+        [shipmentId]
+      );
+
+      return { shipment: shipmentDetails };
+    } catch (error) {
       await connection.rollback();
-      throw err;
+      console.error("Error creating shipment:", error);
+      return { error: "Failed to create shipment" };
     } finally {
       connection.release();
     }

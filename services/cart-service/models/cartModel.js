@@ -33,7 +33,7 @@ const cartModel = {
         const [countRows] = await connection.query(
           `SELECT COUNT(*) AS cnt
              FROM carts
-            WHERE user_id = ? AND store_type = 'offline' AND cart_type = ?`,
+            WHERE user_id = ? AND store_type = 'offline' AND cart_type = ? AND deleted_at IS NULL`,
           [userId, cartType]
         );
         const suffix = countRows[0].cnt + 1;
