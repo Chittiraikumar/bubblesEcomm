@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const orderController = require("../controllers/checkoutController");
+const pdfController = require("../controllers/pdfServiceController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const {
   verifyPermission,
@@ -60,6 +61,19 @@ router.patch(
   verifyToken,
   verifyPermission("orders", "delete"),
   orderController.cancelOrder
+);
+
+router.get(
+  "/:orderId/pdf",
+  verifyToken,
+  verifyPermission("orders", "view"),
+  pdfController.viewSaleOrderPDF
+);
+router.get(
+  "/invoice/:invoiceId/pdf",
+  verifyToken,
+  verifyPermission("orders", "view"),
+  pdfController.viewInvoicePDF
 );
 
 module.exports = router;
