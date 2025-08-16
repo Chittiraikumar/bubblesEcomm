@@ -74,3 +74,18 @@ FROM roles r
 JOIN permissions p ON 
     ( (p.feature IN ('stores', 'products') AND p.action = 'view') )
 WHERE r.name = 'customer';
+
+
+-- Seed minimal After Order DB
+INSERT IGNORE INTO order_statuses (code,sort_order,is_final) VALUES
+ ('draft',1,FALSE),
+ ('pending_payment',2,FALSE),
+ ('paid',3,FALSE),
+ ('processing',4,FALSE),
+ ('shipped',5,FALSE), 
+ ('out_for_delivery',6,FALSE),
+ ('delivered',7,TRUE),
+ ('cancelled',8,TRUE);
+
+INSERT IGNORE INTO payment_statuses (code,sort_order) VALUES
+ ('unpaid',1),('partial',2),('paid',3),('refunded',4),('failed',5);

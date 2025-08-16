@@ -2,6 +2,9 @@ const orderModel = require("../models/checkoutModel");
 const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
+const path = require("path");
+const { generateInvoicePDFFile } = require("../services/pdfService");
+
 const pool = require("../database/db-config");
 
 /* Extract minimal shipping/billing snapshot from request body */
@@ -168,6 +171,36 @@ const checkoutController = {
 
       if (result.error) {
         return res.status(400).json(formatResponse("error", result.error));
+      }
+
+      // ✅ If fully paid -> create invoice + PDF
+      if (result.payment_status === "paid") {
+        const invoice = await orderModel.createInvoiceFromOrder({
+          orderId,
+          userId,
+        });
+
+        if (invoice) {
+          // 🔑 Fetch full order details (with items, addresses, store)
+          const fullOrder = await orderModel.getOrderById(orderId);
+
+          // enrich with invoice info
+          fullOrder.invoice_id = invoice.id;
+          fullOrder.invoice_number = invoice.invoice_number;
+          fullOrder.invoice_items = fullOrder.items;
+
+          const filePath = path.join(
+            __dirname,
+            `../../storage/invoices/${invoice.id}.pdf`
+          );
+
+          await generateInvoicePDFFile(fullOrder, filePath);
+
+          await orderModel.updateInvoicePDFPath(
+            invoice.id,
+            `storage/invoices/${invoice.id}.pdf`
+          );
+        }
       }
 
       return res

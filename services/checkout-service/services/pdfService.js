@@ -1,14 +1,14 @@
-// services/pdfService.js
 const PDFDocument = require("pdfkit");
+const fs = require("fs");
+const path = require("path");
 
-// Helper to format currency
+// ---------- Helpers ----------
 function formatCurrency(amount, currency = "INR") {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(
     amount
   );
 }
 
-// Draw table row helper
 function tableRow(doc, y, c1, c2, c3, c4, c5) {
   doc
     .fontSize(10)
@@ -19,19 +19,17 @@ function tableRow(doc, y, c1, c2, c3, c4, c5) {
     .text(c5, 410, y, { width: 80, align: "right" });
 }
 
-// Header branding
 function addBrandHeader(doc, title, storeName) {
   doc
     .fillColor("#333")
     .fontSize(22)
-    .text(storeName || "Your Store Name", { align: "center" })
+    .text(storeName || "Your Store", { align: "center" })
     .moveDown(0.2)
     .fontSize(14)
     .text(title, { align: "center", underline: true })
     .moveDown(1);
 }
 
-// Footer
 function addFooter(doc) {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
@@ -46,25 +44,9 @@ function addFooter(doc) {
   }
 }
 
-// Generate and stream PDF
-function streamPDF(data, res, type = "order") {
-  const doc = new PDFDocument({ margin: 50 });
-
-  // Set response headers for PDF download
-  const fileName =
-    type === "order"
-      ? `SaleOrder-${data.order_number}.pdf`
-      : `Invoice-${data.invoice_number}.pdf`;
-
-  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-  res.setHeader("Content-Type", "application/pdf");
-
-  // Pipe PDF directly to the response
-  doc.pipe(res);
-
-  // Store details
+// ---------- Core builder ----------
+function buildPDF(doc, data, type) {
   const storeName = data.store?.store_name || "Your Store";
-
   addBrandHeader(
     doc,
     type === "order"
@@ -73,7 +55,7 @@ function streamPDF(data, res, type = "order") {
     storeName
   );
 
-  // Customer details
+  // Addresses
   const shipping =
     data.addresses?.find((a) => a.address_type === "shipping") || {};
   const billing =
@@ -106,23 +88,21 @@ function streamPDF(data, res, type = "order") {
     )
     .moveDown(1);
 
-  // Table Header
+  // Table
   let tableTop = doc.y + 20;
   doc
     .fontSize(10)
     .fillColor("#000")
-    .text("Item", 50, tableTop, { bold: true })
+    .text("Item", 50, tableTop)
     .text("Qty", 200, tableTop, { align: "right" })
     .text("Price", 270, tableTop, { align: "right" })
     .text("Subtotal", 340, tableTop, { align: "right" })
     .text("Total", 410, tableTop, { align: "right" });
-
   doc
     .moveTo(50, tableTop + 15)
     .lineTo(500, tableTop + 15)
     .stroke();
 
-  // Table Rows
   let y = tableTop + 25;
   const items = type === "order" ? data.items : data.invoice_items;
   items.forEach((item) => {
@@ -139,8 +119,8 @@ function streamPDF(data, res, type = "order") {
   });
 
   // Totals
-  doc.moveDown(2);
   doc
+    .moveDown(2)
     .fontSize(12)
     .text(`Subtotal: ${formatCurrency(data.subtotal)}`, { align: "right" })
     .text(`Tax: ${formatCurrency(data.tax_total)}`, { align: "right" })
@@ -152,27 +132,51 @@ function streamPDF(data, res, type = "order") {
     .fillColor("#d9534f")
     .text(`Grand Total: ${formatCurrency(data.grand_total)}`, {
       align: "right",
-      bold: true,
     })
     .fillColor("#000");
 
-  // Footer
   addFooter(doc);
+}
 
-  // Finalize PDF
+// ---------- Public functions ----------
+
+// Sale Orders are streamed
+function streamOrderPDF(orderData, res) {
+  const doc = new PDFDocument({ margin: 50 });
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="SaleOrder-${orderData.order_number}.pdf"`
+  );
+  res.setHeader("Content-Type", "application/pdf");
+
+  doc.pipe(res);
+  buildPDF(doc, orderData, "order");
   doc.end();
 }
 
-// Public functions for controller
-function streamOrderPDF(orderData, res) {
-  return streamPDF(orderData, res, "order");
-}
+// Invoices are stored once
+async function generateInvoicePDFFile(invoiceData, filePath) {
+  return new Promise((resolve, reject) => {
+    try {
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-function streamInvoicePDF(invoiceData, res) {
-  return streamPDF(invoiceData, res, "invoice");
+      const doc = new PDFDocument({ margin: 50 });
+      const stream = fs.createWriteStream(filePath);
+      doc.pipe(stream);
+
+      buildPDF(doc, invoiceData, "invoice");
+      doc.end();
+
+      stream.on("finish", () => resolve(filePath));
+      stream.on("error", reject);
+    } catch (err) {
+      reject(err);
+    }
+  });
 }
 
 module.exports = {
   streamOrderPDF,
-  streamInvoicePDF,
+  generateInvoicePDFFile,
 };

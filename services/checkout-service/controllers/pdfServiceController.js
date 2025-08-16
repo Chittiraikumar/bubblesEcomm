@@ -1,24 +1,30 @@
-// controllers/pdfServiceController.js
-const { streamOrderPDF, streamInvoicePDF } = require("../services/pdfService");
+const { streamOrderPDF } = require("../services/pdfService");
 const checkoutModel = require("../models/checkoutModel");
+const path = require("path");
+const fs = require("fs");
 
 const pdfServiceController = {
-  // Sale Order PDF (stream)
   viewSaleOrderPDF: async (req, res) => {
-    console.log("Streaming Sale Order PDF");
     const { orderId } = req.params;
     const order = await checkoutModel.getOrderById(orderId);
     if (!order) return res.status(404).send("Order not found");
-    streamOrderPDF(order, res); // ✅ correct function
+
+    streamOrderPDF(order, res);
   },
 
-  // Invoice PDF (stream)
   viewInvoicePDF: async (req, res) => {
-    console.log("Streaming Invoice PDF");
     const { invoiceId } = req.params;
     const invoice = await checkoutModel.getInvoiceById(invoiceId);
     if (!invoice) return res.status(404).send("Invoice not found");
-    streamInvoicePDF(invoice, res); // ✅ correct function
+
+    if (!invoice.pdf_path) return res.status(404).send("Invoice PDF not found");
+
+    const filePath = path.join(__dirname, "../../", invoice.pdf_path);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).send("Invoice PDF file missing");
+    }
+
+    res.download(filePath, `Invoice-${invoice.invoice_number}.pdf`);
   },
 };
 

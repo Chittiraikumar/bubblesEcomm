@@ -1053,32 +1053,22 @@ const checkoutModel = {
       await connection.query(`USE ${process.env.DB_NAME}`);
 
       // Fetch invoice
-      const [invoiceRows] = await connection.query(
+      const [rows] = await connection.query(
         `SELECT * FROM invoices WHERE id = ? AND cancelled_at IS NULL LIMIT 1`,
         [invoiceId]
       );
-      if (!invoiceRows.length) return null;
-      const invoice = invoiceRows[0];
-
-      // Fetch invoice items
-      const [items] = await connection.query(
-        `SELECT * FROM invoice_items WHERE invoice_id = ?`,
-        [invoiceId]
-      );
-
-      // Fetch related order addresses
-      const [addresses] = await connection.query(
-        `SELECT * FROM order_addresses WHERE order_id = ?`,
-        [invoice.order_id]
-      );
-
-      invoice.invoice_items = items;
-      invoice.addresses = addresses;
-
-      return invoice;
+      return rows[0];
     } finally {
       connection.release();
     }
+  },
+
+  async updateInvoicePDFPath(invoiceId, pdfPath) {
+    await pool.query(`UPDATE invoices SET pdf_path = ? WHERE id = ?`, [
+      pdfPath,
+      invoiceId,
+    ]);
+    return true;
   },
 };
 

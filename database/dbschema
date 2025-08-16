@@ -349,19 +349,7 @@ CREATE TABLE IF NOT EXISTS payment_statuses (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Seed minimal
-INSERT IGNORE INTO order_statuses (code,sort_order,is_final) VALUES
- ('draft',1,FALSE),
- ('pending_payment',2,FALSE),
- ('paid',3,FALSE),
- ('processing',4,FALSE),
- ('shipped',5,FALSE), 
- ('out_for_delivery',6,FALSE),
- ('delivered',7,TRUE),
- ('cancelled',8,TRUE);
 
-INSERT IGNORE INTO payment_statuses (code,sort_order) VALUES
- ('unpaid',1),('partial',2),('paid',3),('refunded',4),('failed',5);
 
 -- =======================================
 -- Persistent Customer Addresses
@@ -553,6 +541,9 @@ CREATE TABLE IF NOT EXISTS invoice_payments (
     INDEX idx_invoice_payments_invoice (invoice_id)
     -- ,CONSTRAINT fk_invoice_payments_user FOREIGN KEY (user_id) REFERENCES users(id)
 );
+
+ALTER TABLE invoices ADD COLUMN pdf_path VARCHAR(255) NULL AFTER invoice_number;
+
 
 -- =======================================
 -- Shipments (per order; you may allow multiple if partial)
