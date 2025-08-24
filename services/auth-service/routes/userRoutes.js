@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const {
   getUsersByStore,
+  getempByStore,
   getUser,
   getUserByUUID,
   updateUser,
@@ -13,6 +14,7 @@ const {
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 
 router.get("/users", verifyToken, getUsersByStore);
+router.get("/employee", verifyToken, getempByStore);
 
 // ✅ FIX: Place this before any route with `/:uuid`
 router.get("/deleted", verifyToken, getSoftDeletedUsers);

@@ -526,6 +526,60 @@ const getSoftDeletedUsersByStore = async (storeId) => {
   }
 };
 
+const getUsersByStore = async (storeId) => {
+  try {
+    connection = await pool.getConnection();
+
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [users] = await connection.query(
+      `
+        SELECT u.id, u.uuid, u.name, u.email, u.phone, r.name AS role
+        FROM users u
+        JOIN user_roles ur ON u.id = ur.user_id
+        JOIN roles r ON ur.role_id = r.id
+        JOIN user_stores us ON u.id = us.user_id
+        WHERE us.store_id = ? AND u.is_deleted = FALSE AND ur.role_id = 5;
+        `,
+      [storeId]
+    );
+
+    return users;
+  } catch (error) {
+    console.error("❌ UserModel.getUsersByStore Error:", error);
+    throw error;
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
+const getempByStore = async (storeId) => {
+  try {
+    connection = await pool.getConnection();
+
+    await connection.query(`USE ${process.env.AUTH_DB_NAME}`);
+
+    const [users] = await connection.query(
+      `
+        SELECT u.id, u.uuid, u.name, u.email, u.phone, r.name AS role
+        FROM users u
+        JOIN user_roles ur ON u.id = ur.user_id
+        JOIN roles r ON ur.role_id = r.id
+        JOIN user_stores us ON u.id = us.user_id
+        WHERE us.store_id = ? AND u.is_deleted = FALSE AND ur.role_id != 5;
+        `,
+      [storeId]
+    );
+
+    return users;
+  } catch (error) {
+    console.error("❌ UserModel.getUsersByStore Error:", error);
+    throw error;
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
 module.exports = {
   validateRequiredFields,
   registerUser,
@@ -543,4 +597,6 @@ module.exports = {
   softDeleteUserById,
   restoreUserById,
   getSoftDeletedUsersByStore,
+  getUsersByStore,
+  getempByStore,
 };
