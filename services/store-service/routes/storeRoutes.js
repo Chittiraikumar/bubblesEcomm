@@ -71,8 +71,8 @@ router.get(
 router.post(
   "/create",
   createStoreLimiter,
-  verifyToken,
-  verifyPermission("stores", "create"),
+  //verifyToken,
+  //verifyPermission("stores", "create"),
   createStore
 );
 

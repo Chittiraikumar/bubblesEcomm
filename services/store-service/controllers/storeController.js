@@ -8,7 +8,7 @@ const {
 const storeController = {
   /**
    * ✅ Create a new store (Requires store_prefix)
-   */
+   
   createStore: async (req, res) => {
     const {
       store_name,
@@ -173,6 +173,123 @@ const storeController = {
             storeId,
           }
         )
+      );
+    } catch (error) {
+      if (connection) await connection.rollback();
+      console.error("❌ Store Creation Error:", error.message);
+      return res.status(500).json(handleDatabaseError(error));
+    } finally {
+      if (connection) connection.release();
+    }
+  },
+*/
+
+  /**   ✅ Create a new store (Requires store_prefix)
+   */
+
+  createStore: async (req, res) => {
+    const {
+      store_name,
+      email,
+      phone,
+      domain_name,
+      location,
+      address,
+      store_prefix,
+      store_suffix,
+    } = req.body;
+
+    // ✅ Input validation
+    const missingFields = {};
+    if (!store_name) missingFields.store_name = "Store name is required.";
+    if (!email) missingFields.email = "Email is required.";
+    if (!phone) missingFields.phone = "Phone number is required.";
+    if (!domain_name) missingFields.domain_name = "Domain name is required.";
+    if (!store_prefix || store_prefix.length < 2 || store_prefix.length > 4) {
+      missingFields.store_prefix = "Store prefix must be 2 to 4 characters.";
+    }
+    if (store_suffix && (store_suffix.length < 2 || store_suffix.length > 4)) {
+      missingFields.store_suffix = "Store suffix must be 2 to 4 characters.";
+    }
+
+    if (Object.keys(missingFields).length > 0) {
+      return res.status(400).json(handleValidationError(missingFields));
+    }
+
+    let connection;
+    try {
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+
+      const STORE_DB = process.env.STORE_DB_NAME?.trim();
+
+      // ✅ Check for duplicates in STORE_DB.stores
+      const [existing] = await connection.query(
+        `
+        SELECT email, phone, domain_name 
+        FROM ${STORE_DB}.stores 
+        WHERE email = ? OR phone = ? OR domain_name = ?
+      `,
+        [email, phone, domain_name]
+      );
+
+      if (existing.length > 0) {
+        const duplicateFields = [];
+        existing.forEach((store) => {
+          if (store.email === email) duplicateFields.push("Email");
+          if (store.phone === phone) duplicateFields.push("Phone");
+          if (store.domain_name === domain_name)
+            duplicateFields.push("Domain Name");
+        });
+
+        await connection.rollback();
+        return res
+          .status(400)
+          .json(
+            formatResponse(
+              "error",
+              `Store already exists with the same ${duplicateFields.join(
+                ", "
+              )}.`
+            )
+          );
+      }
+
+      // ✅ Insert store into STORE_DB.stores
+      const [storeResult] = await connection.query(
+        `
+        INSERT INTO ${STORE_DB}.stores (
+          uuid, store_name, email, phone, domain_name, location, address, store_prefix, store_suffix
+        ) VALUES (
+          UUID(), ?, ?, ?, ?, ?, ?, ?, ?
+        )
+      `,
+        [
+          store_name,
+          email,
+          phone,
+          domain_name,
+          location || null,
+          address || null,
+          store_prefix,
+          store_suffix || null,
+        ]
+      );
+
+      const storeId = storeResult.insertId;
+      console.log(`🟢 Store created with ID: ${storeId}`);
+
+      await connection.commit();
+
+      // ✅ Success response
+      return res.status(201).json(
+        formatResponse("success", "Store created successfully", {
+          storeId,
+          store_name,
+          email,
+          phone,
+          domain_name,
+        })
       );
     } catch (error) {
       if (connection) await connection.rollback();

@@ -36,13 +36,14 @@ const generateTokens = async (userId, role, storeId = null) => {
 const authController = {
   /** ✅ Register (Owner or Non-Owner) */
   register: async (req, res) => {
-    const { name, phone, email, password, role } = req.body;
+    const { name, phone, email, password, role, storeId } = req.body;
     const missingFields = userModel.validateRequiredFields({
       name,
       phone,
       email,
       password,
       role,
+      storeId,
     });
     if (Object.keys(missingFields).length > 0) {
       return res.status(400).json(handleValidationError(missingFields));
@@ -57,7 +58,7 @@ const authController = {
         hashedPassword,
         role,
         requesterId: req.user?.id,
-        storeId: req.user?.storeId,
+        storeId: storeId || null,
       });
 
       if (!user.success) {

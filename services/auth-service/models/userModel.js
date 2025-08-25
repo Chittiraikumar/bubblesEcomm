@@ -29,17 +29,42 @@ const registerUser = async ({
     await connection.beginTransaction();
 
     if (role.toLowerCase() === "owner") {
-      const userCode = `OWNER_${Date.now()}`;
-      const user = await createUser(connection, {
-        name,
-        phone,
-        email,
-        hashedPassword,
-        role,
-        userCode,
-      });
-      await connection.commit();
-      return { success: true, message: "Owner registered", data: user };
+      if (!storeId) {
+        // const userCode = `OWNER_${Date.now()}`;
+        const userCode = `OWNER_${Math.floor(1000 + Math.random() * 9000)}`;
+        const user = await createUser(connection, {
+          name,
+          phone,
+          email,
+          hashedPassword,
+          role,
+          userCode,
+        });
+        await connection.commit();
+        return { success: true, message: "Owner registered", data: user };
+      } else {
+        const store = await getStoreById(connection, storeId);
+        if (!store) throw new Error("Invalid store");
+
+        const userCode = await generateUserCode(
+          connection,
+          store.store_prefix,
+          store.store_suffix,
+          storeId
+        );
+        const user = await createUser(connection, {
+          name,
+          phone,
+          email,
+          hashedPassword,
+          role,
+          storeId,
+          userCode,
+        });
+
+        await connection.commit();
+        return { success: true, message: "Owner registered", data: user };
+      }
     }
 
     const store = await getStoreById(connection, storeId);
