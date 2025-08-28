@@ -1,4 +1,4 @@
-const pool = require("../database/db-config");
+const storeModel = require("../models/storeModel");
 const {
   formatResponse,
   handleDatabaseError,
@@ -7,186 +7,8 @@ const {
 
 const storeController = {
   /**
-   * ✅ Create a new store (Requires store_prefix)
-   
-  createStore: async (req, res) => {
-    const {
-      store_name,
-      email,
-      phone,
-      domain_name,
-      location,
-      address,
-      store_prefix,
-      store_suffix,
-    } = req.body;
-    const userId = req.user.id;
-
-    // ✅ Ensure only owners can create stores
-    if (req.user.role.toLowerCase() !== "owner") {
-      return res
-        .status(403)
-        .json(
-          formatResponse("error", "Only owners are allowed to create stores.")
-        );
-    }
-
-    // ✅ Input validation
-    const missingFields = {};
-    if (!store_name) missingFields.store_name = "Store name is required.";
-    if (!email) missingFields.email = "Email is required.";
-    if (!phone) missingFields.phone = "Phone number is required.";
-    if (!domain_name) missingFields.domain_name = "Domain name is required.";
-    if (!store_prefix || store_prefix.length < 2 || store_prefix.length > 4) {
-      missingFields.store_prefix = "Store prefix must be 2 to 4 characters.";
-    }
-    if (store_suffix && (store_suffix.length < 2 || store_suffix.length > 4)) {
-      missingFields.store_suffix = "Store suffix must be 2 to 4 characters.";
-    }
-
-    if (Object.keys(missingFields).length > 0) {
-      return res.status(400).json(handleValidationError(missingFields));
-    }
-
-    let connection;
-    try {
-      connection = await pool.getConnection();
-      await connection.beginTransaction();
-
-      const AUTH_DB = process.env.AUTH_DB_NAME?.trim();
-      const STORE_DB = process.env.STORE_DB_NAME?.trim();
-
-      // ✅ Check if the owner has reached MAX_STORES_PER_OWNER in AUTH_DB.user_stores
-      const [ownedStores] = await connection.query(
-        `
-                SELECT COUNT(*) AS count
-                FROM ${AUTH_DB}.user_stores
-                WHERE user_id = ?
-            `,
-        [userId]
-      );
-
-      if (ownedStores[0].count >= parseInt(process.env.MAX_STORES_PER_OWNER)) {
-        await connection.rollback();
-        return res
-          .status(400)
-          .json(
-            formatResponse(
-              "error",
-              "Maximum number of stores reached for this owner."
-            )
-          );
-      }
-
-      // ✅ Check for duplicates in STORE_DB.stores
-      const [existing] = await connection.query(
-        `
-                SELECT email, phone, domain_name FROM ${STORE_DB}.stores 
-                WHERE email = ? OR phone = ? OR domain_name = ?
-            `,
-        [email, phone, domain_name]
-      );
-
-      if (existing.length > 0) {
-        const duplicateFields = [];
-        existing.forEach((store) => {
-          if (store.email === email) duplicateFields.push("Email");
-          if (store.phone === phone) duplicateFields.push("Phone");
-          if (store.domain_name === domain_name)
-            duplicateFields.push("Domain Name");
-        });
-
-        await connection.rollback();
-        return res
-          .status(400)
-          .json(
-            formatResponse(
-              "error",
-              `Store already exists with the same ${duplicateFields.join(
-                ", "
-              )}.`
-            )
-          );
-      }
-
-      // ✅ Insert store into STORE_DB.stores
-      const [storeResult] = await connection.query(
-        `
-                INSERT INTO ${STORE_DB}.stores (
-                    uuid, store_name, email, phone, domain_name, location, address, store_prefix, store_suffix
-                ) VALUES (
-                    UUID(), ?, ?, ?, ?, ?, ?, ?, ?
-                )
-            `,
-        [
-          store_name,
-          email,
-          phone,
-          domain_name,
-          location || null,
-          address || null,
-          store_prefix,
-          store_suffix || null,
-        ]
-      );
-
-      const storeId = storeResult.insertId;
-      console.log(`🟢 Store created with ID: ${storeId}`);
-
-      // ✅ Get owner role_id from AUTH_DB.roles
-      const [roleRows] = await connection.query(
-        `
-                SELECT id FROM ${AUTH_DB}.roles WHERE name = ?
-            `,
-        ["owner"]
-      );
-
-      if (!roleRows.length) {
-        await connection.rollback();
-        return res
-          .status(400)
-          .json(formatResponse("error", "Owner role not found in roles table"));
-      }
-
-      const roleId = roleRows[0].id;
-
-      // ✅ Link owner to the store in AUTH_DB.user_stores
-      await connection.query(
-        `
-                INSERT INTO ${AUTH_DB}.user_stores (user_id, store_id, role_id)
-                VALUES (?, ?, ?)
-            `,
-        [userId, storeId, roleId]
-      );
-
-      console.log(
-        `✅ user_stores updated: user_id = ${userId}, store_id = ${storeId}, role_id = ${roleId}`
-      );
-
-      await connection.commit();
-
-      return res.status(201).json(
-        formatResponse(
-          "success",
-          "Store created and linked to owner successfully",
-          {
-            storeId,
-          }
-        )
-      );
-    } catch (error) {
-      if (connection) await connection.rollback();
-      console.error("❌ Store Creation Error:", error.message);
-      return res.status(500).json(handleDatabaseError(error));
-    } finally {
-      if (connection) connection.release();
-    }
-  },
-*/
-
-  /**   ✅ Create a new store (Requires store_prefix)
+   * ✅ Create Store - SECURE VERSION
    */
-
   createStore: async (req, res) => {
     const {
       store_name,
@@ -199,146 +21,111 @@ const storeController = {
       store_suffix,
     } = req.body;
 
-    // ✅ Input validation
+    // Enhanced input validation
     const missingFields = {};
-    if (!store_name) missingFields.store_name = "Store name is required.";
-    if (!email) missingFields.email = "Email is required.";
-    if (!phone) missingFields.phone = "Phone number is required.";
-    if (!domain_name) missingFields.domain_name = "Domain name is required.";
-    if (!store_prefix || store_prefix.length < 2 || store_prefix.length > 4) {
+    const validationErrors = {};
+
+    // Required field validation
+    if (!store_name?.trim())
+      missingFields.store_name = "Store name is required.";
+    if (!email?.trim()) missingFields.email = "Email is required.";
+    if (!phone?.trim()) missingFields.phone = "Phone number is required.";
+    if (!domain_name?.trim())
+      missingFields.domain_name = "Domain name is required.";
+
+    // Store prefix validation
+    if (
+      !store_prefix?.trim() ||
+      store_prefix.length < 2 ||
+      store_prefix.length > 4
+    ) {
       missingFields.store_prefix = "Store prefix must be 2 to 4 characters.";
     }
+
+    // Store suffix validation (optional)
     if (store_suffix && (store_suffix.length < 2 || store_suffix.length > 4)) {
       missingFields.store_suffix = "Store suffix must be 2 to 4 characters.";
     }
 
-    if (Object.keys(missingFields).length > 0) {
-      return res.status(400).json(handleValidationError(missingFields));
+    // Email format validation
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      validationErrors.email = "Invalid email format.";
     }
 
-    let connection;
+    // Domain format validation
+    if (domain_name && !/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(domain_name)) {
+      validationErrors.domain_name = "Invalid domain format.";
+    }
+
+    // Phone validation (basic)
+    if (phone && !/^\+?[\d\s\-\(\)]{8,15}$/.test(phone)) {
+      validationErrors.phone = "Invalid phone number format.";
+    }
+
+    const allErrors = { ...missingFields, ...validationErrors };
+    if (Object.keys(allErrors).length > 0) {
+      return res.status(400).json(handleValidationError(allErrors));
+    }
+
     try {
-      connection = await pool.getConnection();
-      await connection.beginTransaction();
+      const result = await storeModel.createStore({
+        store_name: store_name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        domain_name: domain_name.trim().toLowerCase(),
+        location: location?.trim() || null,
+        address: address?.trim() || null,
+        store_prefix: store_prefix.trim().toUpperCase(),
+        store_suffix: store_suffix?.trim()?.toUpperCase() || null,
+      });
 
-      const STORE_DB = process.env.STORE_DB_NAME?.trim();
+      return res
+        .status(201)
+        .json(
+          formatResponse("success", "Store created successfully", result.data)
+        );
+    } catch (error) {
+      console.error("❌ Store Creation Error:", error.message);
 
-      // ✅ Check for duplicates in STORE_DB.stores
-      const [existing] = await connection.query(
-        `
-        SELECT email, phone, domain_name 
-        FROM ${STORE_DB}.stores 
-        WHERE email = ? OR phone = ? OR domain_name = ?
-      `,
-        [email, phone, domain_name]
-      );
-
-      if (existing.length > 0) {
-        const duplicateFields = [];
-        existing.forEach((store) => {
-          if (store.email === email) duplicateFields.push("Email");
-          if (store.phone === phone) duplicateFields.push("Phone");
-          if (store.domain_name === domain_name)
-            duplicateFields.push("Domain Name");
-        });
-
-        await connection.rollback();
-        return res
-          .status(400)
-          .json(
-            formatResponse(
-              "error",
-              `Store already exists with the same ${duplicateFields.join(
-                ", "
-              )}.`
-            )
-          );
+      if (error.message.includes("already exists")) {
+        return res.status(409).json(formatResponse("error", error.message));
       }
 
-      // ✅ Insert store into STORE_DB.stores
-      const [storeResult] = await connection.query(
-        `
-        INSERT INTO ${STORE_DB}.stores (
-          uuid, store_name, email, phone, domain_name, location, address, store_prefix, store_suffix
-        ) VALUES (
-          UUID(), ?, ?, ?, ?, ?, ?, ?, ?
-        )
-      `,
-        [
-          store_name,
-          email,
-          phone,
-          domain_name,
-          location || null,
-          address || null,
-          store_prefix,
-          store_suffix || null,
-        ]
-      );
-
-      const storeId = storeResult.insertId;
-      console.log(`🟢 Store created with ID: ${storeId}`);
-
-      await connection.commit();
-
-      // ✅ Success response
-      return res.status(201).json(
-        formatResponse("success", "Store created successfully", {
-          storeId,
-          store_name,
-          email,
-          phone,
-          domain_name,
-        })
-      );
-    } catch (error) {
-      if (connection) await connection.rollback();
-      console.error("❌ Store Creation Error:", error.message);
       return res.status(500).json(handleDatabaseError(error));
-    } finally {
-      if (connection) connection.release();
     }
   },
 
   /**
-   * ✅ Get store by ID
+   * ✅ Get Store by ID - SECURE VERSION
    */
   getStoreById: async (req, res) => {
     const storeId = req.params.id;
-    let connection;
+
+    // Validate ID format
+    if (!storeId || isNaN(parseInt(storeId))) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Invalid store ID format"));
+    }
 
     try {
-      connection = await pool.getConnection();
-      const STORE_DB = process.env.STORE_DB_NAME?.trim();
+      const store = await storeModel.getStoreById(parseInt(storeId));
 
-      const [stores] = await connection.query(
-        `
-                SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
-                FROM ${STORE_DB}.stores
-                WHERE id = ? AND is_deleted = FALSE
-            `,
-        [storeId]
-      );
-
-      if (!stores.length) {
+      if (!store) {
         return res.status(404).json(formatResponse("error", "Store not found"));
       }
 
       return res
         .status(200)
-        .json(
-          formatResponse("success", "Store fetched successfully", stores[0])
-        );
+        .json(formatResponse("success", "Store fetched successfully", store));
     } catch (error) {
       console.error("❌ Get Store by ID Error:", error.message);
       return res.status(500).json(handleDatabaseError(error));
-    } finally {
-      if (connection) connection.release();
     }
   },
 
   /**
-   * ✅ Get store by Domain name (Public)
+   * ✅ Get Store by Domain - SECURE VERSION
    */
   getStoreByDomain: async (req, res) => {
     const domain = req.query.domain?.toLowerCase().trim();
@@ -346,31 +133,20 @@ const storeController = {
     if (!domain) {
       return res
         .status(400)
-        .json(formatResponse("error", "Domain is required"));
+        .json(formatResponse("error", "Domain parameter is required"));
     }
 
-    let connection;
+    // Basic domain validation
+    if (!/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(domain)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Invalid domain format"));
+    }
+
     try {
-      connection = await pool.getConnection();
-      const STORE_DB = process.env.STORE_DB_NAME?.trim();
+      const store = await storeModel.getStoreByDomain(domain);
 
-      // Optional: Basic DB name validation (alphanumeric + underscores only)
-      if (!/^[a-zA-Z0-9_]+$/.test(STORE_DB)) {
-        return res
-          .status(500)
-          .json(formatResponse("error", "Invalid store DB configuration"));
-      }
-
-      const [stores] = await connection.query(
-        `
-        SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
-        FROM ${STORE_DB}.stores
-        WHERE domain_name = ? AND is_deleted = FALSE
-      `,
-        [domain]
-      );
-
-      if (!stores.length) {
+      if (!store) {
         return res
           .status(404)
           .json(
@@ -380,54 +156,185 @@ const storeController = {
 
       return res
         .status(200)
-        .json(
-          formatResponse("success", "Store fetched successfully", stores[0])
-        );
+        .json(formatResponse("success", "Store fetched successfully", store));
     } catch (error) {
       console.error("❌ Get Store by Domain Error:", error.message);
       return res.status(500).json(handleDatabaseError(error));
-    } finally {
-      if (connection) connection.release();
     }
   },
 
   /**
-   * ✅ Soft Delete Store by ID
+   * ✅ Delete Store (Soft Delete) - SECURE VERSION
    */
   deleteStore: async (req, res) => {
     const storeId = req.params.id;
-    let connection;
+
+    // Validate ID format
+    if (!storeId || isNaN(parseInt(storeId))) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Invalid store ID format"));
+    }
 
     try {
-      connection = await pool.getConnection();
-      const STORE_DB = process.env.STORE_DB_NAME?.trim();
+      const result = await storeModel.softDeleteStore(parseInt(storeId));
 
-      const [store] = await connection.query(
-        `
-                SELECT id FROM ${STORE_DB}.stores WHERE id = ? AND is_deleted = FALSE
-            `,
-        [storeId]
-      );
-
-      if (!store.length) {
-        return res.status(404).json(formatResponse("error", "Store not found"));
+      if (!result.success) {
+        return res.status(404).json(formatResponse("error", result.message));
       }
 
-      await connection.query(
-        `
-                UPDATE ${STORE_DB}.stores SET is_deleted = TRUE WHERE id = ?
-            `,
-        [storeId]
+      return res.status(200).json(
+        formatResponse("success", result.message, {
+          deletedStore: result.deletedStore,
+        })
       );
-
-      return res
-        .status(200)
-        .json(formatResponse("success", "Store deleted successfully"));
     } catch (error) {
       console.error("❌ Delete Store Error:", error.message);
       return res.status(500).json(handleDatabaseError(error));
-    } finally {
-      if (connection) connection.release();
+    }
+  },
+
+  /**
+   * ✅ Get All Stores - SECURE VERSION
+   */
+  getAllStores: async (req, res) => {
+    const limit = Math.min(parseInt(req.query.limit) || 50, 100); // Max 100
+    const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+    const searchTerm = req.query.search?.trim() || null;
+
+    try {
+      const result = await storeModel.getAllStores(limit, offset, searchTerm);
+
+      return res
+        .status(200)
+        .json(formatResponse("success", "Stores fetched successfully", result));
+    } catch (error) {
+      console.error("❌ Get All Stores Error:", error.message);
+      return res.status(500).json(handleDatabaseError(error));
+    }
+  },
+
+  /**
+   * ✅ Update Store - SECURE VERSION
+   */
+  updateStore: async (req, res) => {
+    const storeId = req.params.id;
+    const updateData = { ...req.body };
+
+    // Validate ID format
+    if (!storeId || isNaN(parseInt(storeId))) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Invalid store ID format"));
+    }
+
+    // Remove sensitive/protected fields
+    const protectedFields = [
+      "id",
+      "uuid",
+      "created_at",
+      "updated_at",
+      "is_deleted",
+    ];
+    protectedFields.forEach((field) => delete updateData[field]);
+
+    // Validate update data
+    const validationErrors = {};
+
+    if (
+      updateData.email &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updateData.email)
+    ) {
+      validationErrors.email = "Invalid email format.";
+    }
+
+    if (
+      updateData.domain_name &&
+      !/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(updateData.domain_name)
+    ) {
+      validationErrors.domain_name = "Invalid domain format.";
+    }
+
+    if (updateData.phone && !/^\+?[\d\s\-\(\)]{8,15}$/.test(updateData.phone)) {
+      validationErrors.phone = "Invalid phone number format.";
+    }
+
+    if (
+      updateData.store_prefix &&
+      (updateData.store_prefix.length < 2 || updateData.store_prefix.length > 4)
+    ) {
+      validationErrors.store_prefix = "Store prefix must be 2 to 4 characters.";
+    }
+
+    if (
+      updateData.store_suffix &&
+      (updateData.store_suffix.length < 2 || updateData.store_suffix.length > 4)
+    ) {
+      validationErrors.store_suffix = "Store suffix must be 2 to 4 characters.";
+    }
+
+    if (Object.keys(validationErrors).length > 0) {
+      return res.status(400).json(handleValidationError(validationErrors));
+    }
+
+    // Sanitize and format data
+    if (updateData.email)
+      updateData.email = updateData.email.trim().toLowerCase();
+    if (updateData.domain_name)
+      updateData.domain_name = updateData.domain_name.trim().toLowerCase();
+    if (updateData.store_name)
+      updateData.store_name = updateData.store_name.trim();
+    if (updateData.phone) updateData.phone = updateData.phone.trim();
+    if (updateData.location) updateData.location = updateData.location.trim();
+    if (updateData.address) updateData.address = updateData.address.trim();
+    if (updateData.store_prefix)
+      updateData.store_prefix = updateData.store_prefix.trim().toUpperCase();
+    if (updateData.store_suffix)
+      updateData.store_suffix = updateData.store_suffix.trim().toUpperCase();
+
+    try {
+      const result = await storeModel.updateStore(
+        parseInt(storeId),
+        updateData
+      );
+
+      if (!result.success) {
+        const statusCode = result.message.includes("not found") ? 404 : 409;
+        return res
+          .status(statusCode)
+          .json(formatResponse("error", result.message));
+      }
+
+      return res.status(200).json(
+        formatResponse("success", result.message, {
+          updatedFields: result.updatedFields,
+        })
+      );
+    } catch (error) {
+      console.error("❌ Update Store Error:", error.message);
+      return res.status(500).json(handleDatabaseError(error));
+    }
+  },
+
+  /**
+   * ✅ Get Store Statistics - BONUS FUNCTION
+   */
+  getStoreStats: async (req, res) => {
+    try {
+      const stats = await storeModel.getStoreStats();
+
+      return res
+        .status(200)
+        .json(
+          formatResponse(
+            "success",
+            "Store statistics fetched successfully",
+            stats
+          )
+        );
+    } catch (error) {
+      console.error("❌ Get Store Stats Error:", error.message);
+      return res.status(500).json(handleDatabaseError(error));
     }
   },
 };

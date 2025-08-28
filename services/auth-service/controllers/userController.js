@@ -4,7 +4,7 @@ const {
   handleDatabaseError,
   handleValidationError,
 } = require("../../../shared/middlewares/responseFormatter");
-const pool = require("../database/db-config");
+// ❌ REMOVED: const pool = require("../database/db-config");
 
 const userController = {
   /** ✅ Get All Active (Non-deleted) Employees for Current Store */
@@ -66,6 +66,7 @@ const userController = {
       if (!user) {
         return res.status(404).json(formatResponse("error", "User not found"));
       }
+
       return res
         .status(200)
         .json(formatResponse("success", "User retrieved successfully", user));
@@ -113,6 +114,7 @@ const userController = {
     if (!name && !phone && !email) {
       missingFields.update = "At least one field is required to update";
     }
+
     if (Object.keys(missingFields).length > 0) {
       return res.status(400).json(handleValidationError(missingFields));
     }
@@ -128,6 +130,7 @@ const userController = {
         uuid,
         storeId
       );
+
       if (!userId) {
         return res
           .status(404)
@@ -171,6 +174,7 @@ const userController = {
         uuid,
         storeId
       );
+
       if (!userId) {
         return res
           .status(404)
@@ -208,6 +212,7 @@ const userController = {
         uuid,
         storeId
       );
+
       if (!userId) {
         return res
           .status(404)
@@ -245,6 +250,7 @@ const userController = {
         uuid,
         storeId
       );
+
       if (!userId) {
         return res
           .status(404)
@@ -270,6 +276,7 @@ const userController = {
   getSoftDeletedUsers: async (req, res) => {
     const storeId = req.user?.storeId;
     console.log("Store ID:", storeId);
+
     if (!storeId) {
       return res
         .status(400)
@@ -278,7 +285,6 @@ const userController = {
 
     try {
       const users = await userModel.getSoftDeletedUsersByStore(storeId);
-
       return res
         .status(200)
         .json(formatResponse("success", "Soft-deleted users fetched", users));

@@ -4,8 +4,9 @@ const {
   getStoreById,
   getStoreByDomain,
   deleteStore,
+  getAllStores,
+  updateStore,
 } = require("../controllers/storeController");
-
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
 const {
   verifyPermission,
@@ -14,11 +15,9 @@ const rateLimit = require("express-rate-limit");
 
 const router = express.Router();
 
-/**
- * ✅ Rate Limiters for Sensitive Routes
- */
+// Rate limiters
 const createStoreLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
+  windowMs: 15 * 60 * 1000,
   max: 10,
   message: {
     status: "error",
@@ -37,7 +36,7 @@ const getStoreByIdLimiter = rateLimit({
 });
 
 const deleteStoreLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
+  windowMs: 60 * 60 * 1000,
   max: 20,
   message: {
     status: "error",
@@ -45,20 +44,11 @@ const deleteStoreLimiter = rateLimit({
   },
 });
 
-/**
- * ✅ Public Route (no token needed)
- */
+// ✅ Public Routes (no authentication required)
 router.get("/get-by-domain", getStoreByDomain);
 
-/**
- * ✅ Protected Routes with Token & Permission Validation + Rate Limiters
- */
-router.get(
-  "/getbydomain",
-  verifyToken,
-  verifyPermission("stores", "view"),
-  getStoreByDomain
-);
+// ✅ Protected Routes (authentication + authorization required)
+router.get("/", verifyToken, verifyPermission("stores", "view"), getAllStores);
 
 router.get(
   "/:id",
@@ -74,6 +64,13 @@ router.post(
   //verifyToken,
   //verifyPermission("stores", "create"),
   createStore
+);
+
+router.put(
+  "/:id",
+  verifyToken,
+  verifyPermission("stores", "edit"),
+  updateStore
 );
 
 router.delete(

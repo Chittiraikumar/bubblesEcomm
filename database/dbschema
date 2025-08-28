@@ -1,5 +1,12 @@
-CREATE DATABASE pm2_bubbles_ecomm_auth_db;
-USE pm2_bubbles_ecomm_auth_db;
+CREATE DATABASE IF NOT EXISTS im_auth_db;
+CREATE DATABASE IF NOT EXISTS im_store_db;
+CREATE DATABASE IF NOT EXISTS im_cart_db;
+CREATE DATABASE IF NOT EXISTS im_product_db;
+CREATE DATABASE IF NOT EXISTS im_order_db;
+
+
+
+USE im_auth_db;
 
 -- 1️⃣ Users Table (No Change)
 CREATE TABLE users (
@@ -46,7 +53,7 @@ CREATE TABLE permissions (
 CREATE TABLE user_stores (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,       -- References `users.id`
-    store_id INT NOT NULL,      -- References `pm2_bubbles_ecomm_store_db.stores.id`
+    store_id INT NOT NULL,      -- References `pm2_im_store_db.stores.id`
     role_id INT NOT NULL,       -- Role for this user *in this store*
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -67,8 +74,8 @@ CREATE TABLE role_permissions (
 
 
 
-CREATE DATABASE pm2_bubbles_ecomm_store_db;
-USE pm2_bubbles_ecomm_store_db;
+
+USE im_store_db;
 
 CREATE TABLE stores (
     id INT PRIMARY KEY AUTO_INCREMENT,
@@ -90,8 +97,7 @@ CREATE TABLE stores (
 -- ========================================
 -- Create Database & Switch Context
 -- ========================================
-CREATE DATABASE IF NOT EXISTS pm2_bubbles_ecomm_product_db;
-USE pm2_bubbles_ecomm_product_db;
+USE im_product_db;
 
 -- ========================================
 -- USERS TABLE (for reviews / approvals)
@@ -273,9 +279,8 @@ CREATE TABLE product_reviews (
 );
 
 
-CREATE DATABASE pm2_bubbles_ecomm_cart_db;
 
-USE pm2_bubbles_ecomm_cart_db;
+USE im_cart_db;
 
 -- ===============================
 -- Carts Table
@@ -331,8 +336,7 @@ CREATE TABLE IF NOT EXISTS cart_products (
 );
  
 
-CREATE DATABASE IF NOT EXISTS pm2_bubbles_ecomm_order_db;
-USE pm2_bubbles_ecomm_order_db;
+USE im_order_db;
 -- ==============================
 -- Lookups (optional but helpful)
 -- ==============================
@@ -608,8 +612,8 @@ CREATE TABLE IF NOT EXISTS order_history (
 
 
 
-DROP DATABASE pm2_bubbles_ecomm_auth_db;
-DROP DATABASE pm2_bubbles_ecomm_store_db;
-DROP DATABASE pm2_bubbles_ecomm_product_db;
-DROP DATABASE pm2_bubbles_ecomm_order_db;
-DROP DATABASE pm2_bubbles_ecomm_cart_db;
+DROP DATABASE pm2_im_auth_db;
+DROP DATABASE pm2_im_store_db;
+DROP DATABASE pm2_im_product_db;
+DROP DATABASE pm2_im_order_db;
+DROP DATABASE pm2_im_cart_db;

@@ -5,29 +5,39 @@ const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
 const roleRoutes = require("./routes/rolesRoutes");
 const permissionRoutes = require("./routes/permissionRoutes");
-const pool = require("./database/db-config");
+const { authPool, storePool } = require("../auth-service/database/db-config");
 const errorHandler = require("../../shared/middlewares/errorHandler");
 const {
   formatResponse,
 } = require("../../shared/middlewares/responseFormatter");
 
-dotenv.config({ path: require("path").resolve(__dirname, "./.env") });
+dotenv.config({ path: require("path").resolve(__dirname, "../../.env") });
 
 const app = express();
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors());
 
-// ✅ Improved Database Connection Check with Clearer Response
-pool.getConnection((err, connection) => {
-  if (err) {
-    console.error("❌ Database connection failed:", err.message);
+// ✅ SECURE: Test both database connections at startup
+const testBothConnections = async () => {
+  try {
+    // Test Auth Database
+    const authConnection = await authPool.getConnection();
+    authConnection.release();
+
+    // Test Store Database
+    const storeConnection = await storePool.getConnection();
+    storeConnection.release();
+
+    console.log("✅ All databases connected successfully!");
+  } catch (error) {
+    console.error("❌ Database connection failed:", error.message);
     process.exit(1);
-  } else {
-    console.log("✅ Database connected successfully");
-    connection.release();
   }
-});
+};
+
+testBothConnections();
 
 // ✅ Routes
 app.use("/api/auth", authRoutes);
@@ -35,13 +45,44 @@ app.use("/api/auth/user", userRoutes);
 app.use("/api/auth/roles", roleRoutes);
 app.use("/api/auth/permissions", permissionRoutes);
 
-// ✅ Health Check with Detailed Information
-app.get("/api/health", (req, res) => {
-  res.status(200).json(
-    formatResponse("success", "Auth Service is running!", {
+// ✅ Enhanced Health Check with Database Status
+app.get("/api/health", async (req, res) => {
+  let authDbStatus = "disconnected";
+  let storeDbStatus = "disconnected";
+
+  try {
+    // Check Auth DB
+    const authConnection = await authPool.getConnection();
+    authDbStatus = "connected";
+    authConnection.release();
+  } catch (error) {
+    console.error("❌ Auth DB health check failed:", error.message);
+  }
+
+  try {
+    // Check Store DB
+    const storeConnection = await storePool.getConnection();
+    storeDbStatus = "connected";
+    storeConnection.release();
+  } catch (error) {
+    console.error("❌ Store DB health check failed:", error.message);
+  }
+
+  const overallStatus =
+    authDbStatus === "connected" && storeDbStatus === "connected"
+      ? "healthy"
+      : "unhealthy";
+
+  res.status(overallStatus === "healthy" ? 200 : 503).json(
+    formatResponse("success", "Auth Service health check", {
       service: "Auth Service",
-      status: "online",
+      status: overallStatus,
       uptime: `${process.uptime().toFixed(2)} seconds`,
+      databases: {
+        auth: authDbStatus,
+        store: storeDbStatus,
+      },
+      timestamp: new Date().toISOString(),
     })
   );
 });
@@ -86,6 +127,13 @@ app.use((err, req, res, next) => {
     return res
       .status(403)
       .json(formatResponse("error", "Invalid token or unauthorized request"));
+  }
+
+  // 🔹 Database Connection Errors
+  if (err.code && err.code.startsWith("ER_")) {
+    return res
+      .status(503)
+      .json(formatResponse("error", "Database service unavailable"));
   }
 
   // 🔹 Generic Error (Fallback)

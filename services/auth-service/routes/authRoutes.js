@@ -1,7 +1,7 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
-const pool = require("../database/db-config");
+
 const {
   register,
   login,
@@ -10,9 +10,11 @@ const {
   loginCustomerByDomain,
   getUsersByStore,
 } = require("../controllers/authController");
+
 const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
+
 const userModel = require("../models/userModel");
 
 const router = express.Router();
@@ -71,7 +73,6 @@ router.post(
     }
     next();
   },
-
   verifyToken,
   register
 );
@@ -101,7 +102,7 @@ router.post(
   async (req, res, next) => {
     const { email } = req.body;
 
-    // ✅ Check if the user is an Owner
+    // ✅ Check if the user is a Customer
     if (await userModel.iscust(email)) {
       return res
         .status(401)
@@ -115,7 +116,6 @@ router.post(
 
     next(); // Continue for Non-Owners
   },
-
   login
 );
 
