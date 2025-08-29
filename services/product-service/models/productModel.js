@@ -1,4 +1,3 @@
-// ✅ productModel.js
 const pool = require("../database/db-config");
 const { v4: uuidv4 } = require("uuid");
 
@@ -14,7 +13,9 @@ const productModel = {
       await connection.beginTransaction();
 
       const productUUID = uuidv4();
-      const [productResult] = await connection.query(
+
+      // ✅ FIXED: Use correct columns matching your schema
+      const [productResult] = await connection.execute(
         `INSERT INTO products (uuid, store_id, vendor_id, category_id, name, slug, description, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -33,15 +34,16 @@ const productModel = {
 
       // 🔁 Add variants with their attributes
       for (const variant of variants) {
-        const [variantResult] = await connection.query(
-          `INSERT INTO product_variants (product_id, sku, price, online_stock, offline_stock)
+        // ✅ FIXED: Use correct columns (weight, status) instead of (online_stock, offline_stock)
+        const [variantResult] = await connection.execute(
+          `INSERT INTO product_variants (product_id, sku, price, weight, status)
            VALUES (?, ?, ?, ?, ?)`,
           [
             productId,
             variant.sku,
             variant.price,
-            variant.online_stock || 0,
-            variant.offline_stock || 0,
+            variant.weight || 0,
+            variant.status || "active",
           ]
         );
 
@@ -49,7 +51,7 @@ const productModel = {
         const attributes = variant.attributes || [];
 
         for (const attr of attributes) {
-          await connection.query(
+          await connection.execute(
             `INSERT INTO product_attributes (variant_id, attribute_name, attribute_value, unit)
              VALUES (?, ?, ?, ?)`,
             [
@@ -65,15 +67,20 @@ const productModel = {
       // 🖼️ Add media
       for (let i = 0; i < media.length; i++) {
         const m = media[i];
-        await connection.query(
+        await connection.execute(
           `INSERT INTO product_media (product_id, url, type, is_primary)
            VALUES (?, ?, ?, ?)`,
-          [productId, m.url, m.type || "image", m.is_primary || i === 0]
+          [
+            productId,
+            m.url,
+            m.type || "image",
+            m.is_primary || (i === 0 ? 1 : 0),
+          ]
         );
       }
 
       // 📜 Add product history
-      await connection.query(
+      await connection.execute(
         `INSERT INTO product_history (product_id, action, changed_by, changes)
          VALUES (?, 'created', ?, ?)`,
         [
@@ -93,29 +100,89 @@ const productModel = {
     }
   },
 
+  // ✅ ENHANCED: Complete getProductByUUID with variants, attributes, and media
   getProductByUUID: async (uuid) => {
-    const [rows] = await pool.query(
-      `SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status,
-              p.category_id, p.vendor_id,
-              c.name AS category_name,
-              v.name AS vendor_name
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
-       LEFT JOIN vendors v ON p.vendor_id = v.id
-       WHERE p.uuid = ? AND p.is_deleted = FALSE
-       LIMIT 1`,
-      [uuid]
-    );
-    return rows[0] || null;
+    try {
+      // Get product basic info with category and vendor names
+      const [productRows] = await pool.execute(
+        `SELECT p.*, c.name AS category_name, v.name AS vendor_name
+         FROM products p
+         LEFT JOIN categories c ON p.category_id = c.id
+         LEFT JOIN vendors v ON p.vendor_id = v.id
+         WHERE p.uuid = ? AND p.is_deleted = FALSE
+         LIMIT 1`,
+        [uuid]
+      );
+
+      if (!productRows.length) return null;
+      const product = productRows[0];
+
+      // Get variants with their attributes in a single query
+      const [variantAttributeRows] = await pool.execute(
+        `SELECT 
+           pv.id, pv.sku, pv.price, pv.weight, pv.status,
+           pa.id AS attribute_id, pa.attribute_name, pa.attribute_value, pa.unit
+         FROM product_variants pv
+         LEFT JOIN product_attributes pa ON pv.id = pa.variant_id AND pa.status != 'deleted'
+         WHERE pv.product_id = ? AND pv.status != 'deleted'
+         ORDER BY pv.id, pa.id`,
+        [product.id]
+      );
+
+      // Group attributes by variant
+      const variantMap = {};
+      variantAttributeRows.forEach((row) => {
+        if (!variantMap[row.id]) {
+          variantMap[row.id] = {
+            id: row.id,
+            sku: row.sku,
+            price: row.price,
+            weight: row.weight,
+            status: row.status,
+            attributes: [],
+          };
+        }
+
+        // Add attribute if it exists
+        if (row.attribute_id) {
+          variantMap[row.id].attributes.push({
+            id: row.attribute_id,
+            attribute_name: row.attribute_name,
+            attribute_value: row.attribute_value,
+            unit: row.unit,
+          });
+        }
+      });
+
+      const variants = Object.values(variantMap);
+
+      // Get media
+      const [mediaRows] = await pool.execute(
+        `SELECT * FROM product_media 
+         WHERE product_id = ? AND status = 'active' 
+         ORDER BY is_primary DESC, created_at ASC`,
+        [product.id]
+      );
+
+      return {
+        ...product,
+        variants,
+        media: mediaRows,
+      };
+    } catch (error) {
+      console.error("❌ Error in getProductByUUID:", error);
+      throw error;
+    }
   },
+
   // ✅ Only update name, description, status
   updateProduct: async (storeId, uuid, data) => {
     const connection = await pool.getConnection();
-    await connection.beginTransaction();
-
     try {
+      await connection.beginTransaction();
+
       // 1. Fetch existing product by UUID and store
-      const [existingRows] = await connection.query(
+      const [existingRows] = await connection.execute(
         "SELECT id FROM products WHERE uuid = ? AND store_id = ? AND deleted_at IS NULL",
         [uuid, storeId]
       );
@@ -139,7 +206,7 @@ const productModel = {
       }
 
       if (fields.length > 0) {
-        await connection.query(
+        await connection.execute(
           `UPDATE products SET ${fields.join(
             ", "
           )}, updated_at = NOW() WHERE id = ?`,
@@ -161,7 +228,7 @@ const productModel = {
 
   // ✅ Get Product by ID
   getProductById: async (id) => {
-    const [rows] = await pool.query(
+    const [rows] = await pool.execute(
       `SELECT * FROM products WHERE id = ? AND is_deleted = FALSE`,
       [id]
     );
@@ -169,16 +236,17 @@ const productModel = {
     return rows[0] || null;
   },
 
-  // ✅ Delete Product (Soft delete recommended)
+  // ✅ Delete Product (Hard delete - use with caution)
   delete: async (id) => {
-    const [result] = await pool.query(`DELETE FROM products WHERE id = ?`, [
+    const [result] = await pool.execute(`DELETE FROM products WHERE id = ?`, [
       id,
     ]);
     return result.affectedRows > 0;
   },
+
   // Soft delete the product by setting deleted_at
   deleteProduct: async (id) => {
-    const [result] = await pool.query(
+    const [result] = await pool.execute(
       `UPDATE products SET deleted_at = NOW(), is_deleted = true WHERE id = ?`,
       [id]
     );
@@ -208,7 +276,7 @@ const productModel = {
         FROM products p
         ${whereClause}
       `;
-      const [countResult] = await pool.query(countQuery, values);
+      const [countResult] = await pool.execute(countQuery, values);
       const totalItems = countResult[0].total;
 
       // Main product fetch
@@ -223,7 +291,7 @@ const productModel = {
         ORDER BY p.created_at DESC
         LIMIT ? OFFSET ?
       `;
-      const [products] = await pool.query(productQuery, [
+      const [products] = await pool.execute(productQuery, [
         ...values,
         limit,
         offset,
@@ -233,33 +301,37 @@ const productModel = {
       const productIds = products.map((p) => p.id);
 
       // ✅ Batch fetch variants
-      const [variants] = await pool.query(
+      const [variants] = await pool.execute(
         `SELECT id, product_id, sku, price, weight
          FROM product_variants
-         WHERE product_id IN (?) AND status != 'deleted'`,
-        [productIds]
+         WHERE product_id IN (${productIds
+           .map(() => "?")
+           .join(",")}) AND status != 'deleted'`,
+        productIds
       );
 
       const variantIds = variants.map((v) => v.id);
 
       // ✅ Batch fetch attributes
       const [attributes] = variantIds.length
-        ? await pool.query(
+        ? await pool.execute(
             `SELECT variant_id, attribute_name, attribute_value, unit
              FROM product_attributes
-             WHERE variant_id IN (?) AND status != 'deleted'`,
-            [variantIds]
+             WHERE variant_id IN (${variantIds
+               .map(() => "?")
+               .join(",")}) AND status != 'deleted'`,
+            variantIds
           )
         : [[]];
 
       // ✅ Batch fetch inventory
       const [inventories] = variantIds.length
-        ? await pool.query(
+        ? await pool.execute(
             `SELECT variant_id, store_type, SUM(stock_in) AS stock_in, SUM(stock_out) AS stock_out
              FROM product_inventory
-             WHERE variant_id IN (?)
+             WHERE variant_id IN (${variantIds.map(() => "?").join(",")})
              GROUP BY variant_id, store_type`,
-            [variantIds]
+            variantIds
           )
         : [[]];
 
@@ -309,7 +381,7 @@ const productModel = {
   },
 
   getProductWithDetails: async (productId) => {
-    const [rows] = await pool.query(
+    const [rows] = await pool.execute(
       `
     SELECT 
       p.uuid AS product_uuid,
@@ -339,7 +411,7 @@ const productModel = {
   searchProductsWithInventoryByName: async (storeId, name) => {
     if (!name) return [];
 
-    const [products] = await pool.query(
+    const [products] = await pool.execute(
       `SELECT 
   p.id AS product_id, 
   p.uuid, 
@@ -364,35 +436,39 @@ LIMIT 20`,
     const productIds = products.map((p) => p.product_id);
 
     // ✅ Fetch variants
-    const [variants] = await pool.query(
+    const [variants] = await pool.execute(
       `SELECT id, product_id, sku, price FROM product_variants 
-     WHERE product_id IN (?) AND status != 'deleted'`,
-      [productIds]
+     WHERE product_id IN (${productIds
+       .map(() => "?")
+       .join(",")}) AND status != 'deleted'`,
+      productIds
     );
 
     const variantIds = variants.map((v) => v.id);
 
     // ✅ Fetch attributes
     const [attributes] = variantIds.length
-      ? await pool.query(
+      ? await pool.execute(
           `SELECT variant_id, attribute_name, attribute_value, unit
          FROM product_attributes
-         WHERE variant_id IN (?) AND status != 'deleted'`,
-          [variantIds]
+         WHERE variant_id IN (${variantIds
+           .map(() => "?")
+           .join(",")}) AND status != 'deleted'`,
+          variantIds
         )
       : [[]];
 
     // ✅ Fetch inventory
     const [inventories] = variantIds.length
-      ? await pool.query(
+      ? await pool.execute(
           `
         SELECT variant_id, store_type, 
                SUM(stock_in) AS stock_in, SUM(stock_out) AS stock_out
         FROM product_inventory
-        WHERE variant_id IN (?)
+        WHERE variant_id IN (${variantIds.map(() => "?").join(",")})
         GROUP BY variant_id, store_type
       `,
-          [variantIds]
+          variantIds
         )
       : [[]];
 
@@ -425,6 +501,8 @@ LIMIT 20`,
         id: v.id,
         sku: v.sku,
         price: v.price,
+        weight: v.weight,
+        status: v.status,
         inventory: {
           online: stock.online || 0,
           offline: stock.offline || 0,

@@ -10,8 +10,11 @@ const {
 } = require("../../../shared/middlewares/verifyPermission");
 
 router.get("/search", verifyToken, productController.searchProducts);
+router.get("/", verifyToken, productController.getAllProducts);
+router.get("/:uuid", verifyToken, productController.getProductByUUID);
 
 // ✅ Product Routes (UUID-based)
+
 router.post(
   "/",
   verifyToken,
@@ -31,8 +34,6 @@ router.put(
   productController.updateProductWithFeatures
 );
 
-router.get("/", verifyToken, productController.getAllProducts);
-router.get("/:uuid", verifyToken, productController.getProductByUUID);
 router.put(
   "/:uuid",
   verifyToken,
