@@ -6,12 +6,6 @@ require("dotenv").config({
   path: require("path").resolve(__dirname, "../../.env"),
 });
 
-// ✅ Environment debugging
-console.log("🔍 Environment Variables Check:");
-console.log("STORE_DB_NAME:", process.env.STORE_DB_NAME);
-console.log("AUTH_DB_NAME:", process.env.AUTH_DB_NAME);
-console.log("DB_HOST:", process.env.DB_HOST);
-
 // ✅ NOW import database configs (they will use correct env vars)
 const storePool = require("../../shared/database/store-db-config");
 const authPool = require("../../shared/database/auth-db-config");

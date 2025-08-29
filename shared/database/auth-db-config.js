@@ -13,11 +13,8 @@ const authPool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
-  acquireTimeout: 60000,
-  timeout: 60000,
+  connectTimeout: 10000,
 });
-
-console.log("Auth DB Config - dotEnv:", "database:", process.env.AUTH_DB_NAME);
 
 // ✅ STEP 2: Set up error handler AFTER pool is created
 authPool.on("error", (err) => {
@@ -30,8 +27,8 @@ async function testAuthDatabaseConnection() {
   try {
     const connection = await authPool.getConnection();
     console.log(
-      "✅ Auth Database connected successfully!",
-      "database:",
+      "✅ Auth database connected successfully.",
+      "Database:",
       process.env.AUTH_DB_NAME
     );
     connection.release();

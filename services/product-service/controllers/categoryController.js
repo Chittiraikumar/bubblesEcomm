@@ -1,262 +1,687 @@
 const fs = require("fs");
 const path = require("path");
 const categoryModel = require("../models/categoryModel");
-//const redisClient = require("../utils/cache");
 const { jsonToCSV, parseCSV } = require("../utils/fileUtils");
-const pool = require("../database/db-config");
+const {
+  formatResponse,
+} = require("../../../shared/middlewares/responseFormatter");
+
+// Optional: Redis client for caching (uncomment when needed)
+// const redisClient = require("../utils/cache");
 
 const categoryController = {
-  // ✅ Create Category (with cache invalidation)
+  /**
+   * ✅ Create Category
+   * POST /api/categories
+   */
   createCategory: async (req, res) => {
     try {
       const data = req.body;
       const { storeId } = req.user;
-      console.log("Store ID fetch:", storeId);
+
+      // Validation
+      if (!data.name || !data.name.trim()) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Category name is required"));
+      }
+
+      if (!data.slug || !data.slug.trim()) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Category slug is required"));
+      }
+
+      // Additional validation
+      const validationErrors = {};
+
+      if (data.name && data.name.length > 255) {
+        validationErrors.name =
+          "Category name must be less than 255 characters";
+      }
+
+      if (data.slug && !/^[a-z0-9-]+$/.test(data.slug)) {
+        validationErrors.slug =
+          "Slug can only contain lowercase letters, numbers, and hyphens";
+      }
+
+      if (Object.keys(validationErrors).length > 0) {
+        return res
+          .status(400)
+          .json(
+            formatResponse("error", "Validation failed", null, validationErrors)
+          );
+      }
+
+      console.log("🔍 Creating category for store:", storeId);
+      console.log("📝 Category data:", data);
+
       const category = await categoryModel.createCategory(data, storeId);
 
-      // Invalidate cache
-      // await redisClient.del(`category_tree_store_${data.store_id}`);
+      // Invalidate cache if using Redis
+      // await redisClient.del(`category_tree_store_${storeId}`);
 
-      res.status(201).json({
-        status: "success",
-        message: "Category created",
-        data: category,
-      });
+      res
+        .status(201)
+        .json(
+          formatResponse("success", "Category created successfully", category)
+        );
     } catch (error) {
       console.error("❌ Create Category Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+
+      // Handle specific database errors
+      if (error.code === "ER_DUP_ENTRY") {
+        return res
+          .status(409)
+          .json(
+            formatResponse("error", "Category with this slug already exists")
+          );
+      }
+
+      res.status(500).json(
+        formatResponse("error", "Failed to create category", null, {
+          details: error.message,
+        })
+      );
     }
   },
 
-  // ✅ Get Categories list (with search, filter, pagination)
+  /**
+   * ✅ Get All Categories (with search, filter, pagination)
+   * GET /api/categories
+   */
   getAllCategories: async (req, res) => {
     try {
       const storeId = req.user?.storeId;
-      console.log("Store ID fetch from Category:", storeId);
+
       if (!storeId) {
         return res
           .status(400)
           .json(formatResponse("error", "Store ID is missing in the token"));
       }
 
-      const { search, status, parent_id, page, limit } = req.query;
+      const { search, status, parent_id, page = 1, limit = 10 } = req.query;
+
+      // Validate pagination parameters
+      const pageNum = Math.max(1, parseInt(page) || 1);
+      const limitNum = Math.min(100, Math.max(1, parseInt(limit) || 10)); // Max 100 per page
+
+      console.log("🔍 Fetching categories for store:", storeId);
+      console.log("📊 Query params:", {
+        search,
+        status,
+        parent_id,
+        page: pageNum,
+        limit: limitNum,
+      });
 
       const result = await categoryModel.getCategories({
         storeId,
         search,
         status,
         parent_id,
-        page: page || 1,
-        limit: limit || 10,
+        page: page,
+        limit: limit,
       });
 
-      res.status(200).json({
-        status: "success",
-        data: result.categories,
-        pagination: result.pagination,
-      });
+      res.status(200).json(
+        formatResponse(
+          "success",
+          "Categories fetched successfully",
+          result.categories,
+          {
+            pagination: result.pagination,
+          }
+        )
+      );
     } catch (error) {
       console.error("❌ Get Categories Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json(
+        formatResponse("error", "Failed to fetch categories", null, {
+          details: error.message,
+        })
+      );
     }
   },
-  // ✅ Get Category by ID
+
+  /**
+   * ✅ Get Category by ID
+   * GET /api/categories/:id
+   */
   getCategoryById: async (req, res) => {
     try {
-      const id = req.params.id;
-      const storeId = req.user.storeId;
+      const { id } = req.params;
+      const { storeId } = req.user;
 
-      const category = await categoryModel.getCategoryById(id, storeId);
-      if (!category)
+      // Validate ID
+      if (!id || isNaN(parseInt(id))) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Invalid category ID"));
+      }
+
+      console.log("🔍 Fetching category ID:", id, "for store:", storeId);
+
+      const category = await categoryModel.getCategoryById(parseInt(id));
+
+      if (!category) {
         return res
           .status(404)
-          .json({ status: "error", message: "Category not found" });
+          .json(formatResponse("error", "Category not found"));
+      }
 
-      if (category.store_id !== storeId)
+      // Check store ownership
+      if (category.store_id !== storeId) {
         return res
           .status(403)
-          .json({ status: "error", message: "Unauthorized store access" });
+          .json(
+            formatResponse("error", "Unauthorized access to this category")
+          );
+      }
 
-      res.status(200).json({ status: "success", data: category });
+      res
+        .status(200)
+        .json(
+          formatResponse("success", "Category fetched successfully", category)
+        );
     } catch (error) {
       console.error("❌ Get Category By ID Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json(
+        formatResponse("error", "Failed to fetch category", null, {
+          details: error.message,
+        })
+      );
     }
   },
-  // ✅ Update Category (with cache invalidation)
+
+  /**
+   * ✅ Update Category
+   * PUT /api/categories/:id
+   */
   updateCategory: async (req, res) => {
     try {
-      const id = req.params.id;
+      const { id } = req.params;
       const data = req.body;
+      const { storeId } = req.user;
 
-      const updated = await categoryModel.updateCategory(id, data);
-      if (!updated)
+      // Validate ID
+      if (!id || isNaN(parseInt(id))) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Invalid category ID"));
+      }
+
+      // Check if category exists and belongs to store
+      const existingCategory = await categoryModel.getCategoryById(
+        parseInt(id)
+      );
+      if (!existingCategory) {
         return res
           .status(404)
-          .json({ status: "error", message: "Category not found" });
+          .json(formatResponse("error", "Category not found"));
+      }
 
-      // Invalidate cache
-      // await redisClient.del(`category_tree_store_${data.store_id}`);
-
-      res.status(200).json({ status: "success", message: "Category updated" });
-    } catch (error) {
-      console.error("❌ Update Category Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
-    }
-  },
-
-  // ✅ Delete Category (with cache invalidation)
-  deleteCategory: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const storeId = req.user.storeId;
-      console.log("Store ID fetch from Delete Category:", storeId);
-      const category = await categoryModel.getCategoryById(id);
-      console.log("Store ID fetch from  Category ID:", id);
-      if (!category)
-        return res
-          .status(404)
-          .json({ status: "error", message: "Category not found" });
-
-      if (category.store_id !== storeId)
+      if (existingCategory.store_id !== storeId) {
         return res
           .status(403)
-          .json({ status: "error", message: "Unauthorized store access" });
+          .json(
+            formatResponse("error", "Unauthorized access to this category")
+          );
+      }
 
-      const deleted = await categoryModel.deleteCategory(id, storeId);
-      if (!deleted)
+      // Validation for updates
+      const validationErrors = {};
+
+      if (
+        data.name &&
+        (typeof data.name !== "string" || data.name.length > 255)
+      ) {
+        validationErrors.name =
+          "Category name must be a string with less than 255 characters";
+      }
+
+      if (data.slug && !/^[a-z0-9-]+$/.test(data.slug)) {
+        validationErrors.slug =
+          "Slug can only contain lowercase letters, numbers, and hyphens";
+      }
+
+      if (Object.keys(validationErrors).length > 0) {
+        return res
+          .status(400)
+          .json(
+            formatResponse("error", "Validation failed", null, validationErrors)
+          );
+      }
+
+      console.log("🔄 Updating category ID:", id, "with data:", data);
+
+      const updated = await categoryModel.updateCategory(parseInt(id), data);
+
+      if (!updated) {
         return res
           .status(500)
-          .json({ status: "error", message: "Failed to delete category" });
+          .json(formatResponse("error", "Failed to update category"));
+      }
 
+      // Invalidate cache
       // await redisClient.del(`category_tree_store_${storeId}`);
-      res.status(200).json({ status: "success", message: "Category deleted" });
-    } catch (error) {
-      console.error("❌ Delete Category Error:", error);
+
       res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+        .status(200)
+        .json(formatResponse("success", "Category updated successfully"));
+    } catch (error) {
+      console.error("❌ Update Category Error:", error);
+
+      if (error.code === "ER_DUP_ENTRY") {
+        return res
+          .status(409)
+          .json(
+            formatResponse("error", "Category with this slug already exists")
+          );
+      }
+
+      res.status(500).json(
+        formatResponse("error", "Failed to update category", null, {
+          details: error.message,
+        })
+      );
     }
   },
-  // ✅ Export Categories (CSV or JSON)
+
+  /**
+   * ✅ Delete Category (Soft Delete)
+   * DELETE /api/categories/:id
+   */
+  deleteCategory: async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { storeId } = req.user;
+
+      // Validate ID
+      if (!id || isNaN(parseInt(id))) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Invalid category ID"));
+      }
+
+      console.log("🗑️ Deleting category ID:", id, "for store:", storeId);
+
+      // Check if category exists
+      const category = await categoryModel.getCategoryById(parseInt(id));
+      if (!category) {
+        return res
+          .status(404)
+          .json(formatResponse("error", "Category not found"));
+      }
+
+      // Check store ownership
+      if (category.store_id !== storeId) {
+        return res
+          .status(403)
+          .json(
+            formatResponse("error", "Unauthorized access to this category")
+          );
+      }
+
+      const deleted = await categoryModel.deleteCategory(parseInt(id), storeId);
+
+      if (!deleted) {
+        return res
+          .status(500)
+          .json(formatResponse("error", "Failed to delete category"));
+      }
+
+      // Invalidate cache
+      // await redisClient.del(`category_tree_store_${storeId}`);
+
+      res
+        .status(200)
+        .json(formatResponse("success", "Category deleted successfully"));
+    } catch (error) {
+      console.error("❌ Delete Category Error:", error);
+      res.status(500).json(
+        formatResponse("error", "Failed to delete category", null, {
+          details: error.message,
+        })
+      );
+    }
+  },
+
+  /**
+   * ✅ Get Category Tree
+   * GET /api/categories/tree
+   */
+  getCategoryTree: async (req, res) => {
+    try {
+      const { storeId } = req.user;
+
+      if (!storeId) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Store ID is missing in the token"));
+      }
+
+      console.log("🌳 Fetching category tree for store:", storeId);
+
+      // Check cache first
+      // const cacheKey = `category_tree_store_${storeId}`;
+      // const cachedData = await redisClient.get(cacheKey);
+      // if (cachedData) {
+      //   return res.status(200).json(
+      //     formatResponse("success", "Category tree fetched from cache", JSON.parse(cachedData))
+      //   );
+      // }
+
+      const tree = await categoryModel.getCategoryTree(storeId);
+
+      // Cache the result
+      // await redisClient.setEx(cacheKey, 300, JSON.stringify(tree)); // Cache for 5 minutes
+
+      res
+        .status(200)
+        .json(
+          formatResponse("success", "Category tree fetched successfully", tree)
+        );
+    } catch (error) {
+      console.error("❌ Get Category Tree Error:", error);
+      res.status(500).json(
+        formatResponse("error", "Failed to fetch category tree", null, {
+          details: error.message,
+        })
+      );
+    }
+  },
+
+  /**
+   * ✅ Export Categories (CSV or JSON)
+   * GET /api/categories/export?format=csv|json
+   */
   exportCategories: async (req, res) => {
     try {
-      const storeId = req.user.storeId;
+      const { storeId } = req.user;
       const format = req.query.format || "json";
+
+      if (!storeId) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Store ID is missing in the token"));
+      }
+
+      console.log(
+        "📤 Exporting categories for store:",
+        storeId,
+        "format:",
+        format
+      );
 
       const categories = await categoryModel.getAllCategoriesForStore(storeId);
 
-      if (format === "csv") {
-        const filePath = path.join(__dirname, "../../tmp/categories.csv");
-        await jsonToCSV(categories);
+      if (categories.length === 0) {
+        return res
+          .status(404)
+          .json(formatResponse("error", "No categories found to export"));
+      }
 
-        return res.download(filePath, "categories.csv", (err) => {
+      if (format.toLowerCase() === "csv") {
+        // Ensure tmp directory exists
+        const tmpDir = path.join(__dirname, "../../tmp");
+        if (!fs.existsSync(tmpDir)) {
+          fs.mkdirSync(tmpDir, { recursive: true });
+        }
+
+        const filePath = path.join(tmpDir, `categories_${Date.now()}.csv`);
+
+        await jsonToCSV(categories, filePath);
+
+        return res.download(filePath, `categories_${storeId}.csv`, (err) => {
           if (err) {
             console.error("❌ Error sending CSV:", err);
-            res
+            return res
               .status(500)
-              .json({ status: "error", message: "Error sending CSV" });
-          } else {
-            fs.unlinkSync(filePath); // Delete after send
+              .json(formatResponse("error", "Failed to download CSV file"));
+          }
+
+          // Clean up file after sending
+          try {
+            fs.unlinkSync(filePath);
+          } catch (cleanupError) {
+            console.warn(
+              "⚠️ Failed to cleanup CSV file:",
+              cleanupError.message
+            );
           }
         });
       } else {
+        // JSON export
         res.setHeader(
           "Content-Disposition",
-          "attachment; filename=categories.json"
+          `attachment; filename=categories_${storeId}.json`
         );
-        res.json(categories);
+        res.setHeader("Content-Type", "application/json");
+        res.json({
+          status: "success",
+          message: "Categories exported successfully",
+          data: categories,
+          exportedAt: new Date().toISOString(),
+          storeId,
+        });
       }
     } catch (error) {
       console.error("❌ Export Categories Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+      res.status(500).json(
+        formatResponse("error", "Failed to export categories", null, {
+          details: error.message,
+        })
+      );
     }
   },
 
+  /**
+   * ✅ Import Categories from CSV
+   * POST /api/categories/import
+   */
   importCategories: async (req, res) => {
     try {
-      const storeId = req.user.storeId;
+      const { storeId } = req.user;
+
+      if (!storeId) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Store ID is missing in the token"));
+      }
 
       if (!req.file) {
         return res
           .status(400)
-          .json({ status: "error", message: "CSV file is required" });
+          .json(formatResponse("error", "CSV file is required"));
       }
+
+      console.log("📥 Importing categories for store:", storeId);
+      console.log("📁 File info:", {
+        originalName: req.file.originalname,
+        size: req.file.size,
+        path: req.file.path,
+      });
 
       const filePath = req.file.path;
       const csvData = await parseCSV(filePath);
 
-      let inserted = 0;
-      for (const row of csvData) {
-        const newCategory = {
-          store_id: storeId,
-          name: row.name,
-          parent_id: row.parent_id || null,
-          slug: row.slug || row.name.toLowerCase().replace(/ /g, "-"),
-          description: row.description || "",
-          image: row.image || "",
-          status: row.status || "active",
-        };
+      if (!csvData || csvData.length === 0) {
+        // Clean up uploaded file
+        try {
+          fs.unlinkSync(filePath);
+        } catch (cleanupError) {
+          console.warn(
+            "⚠️ Failed to cleanup uploaded file:",
+            cleanupError.message
+          );
+        }
 
-        const category = await categoryModel.createCategory(
-          newCategory,
-          storeId
-        );
-        if (category.categoryId) inserted++;
+        return res
+          .status(400)
+          .json(formatResponse("error", "CSV file is empty or invalid"));
       }
 
+      let inserted = 0;
+      let errors = [];
+
+      for (let i = 0; i < csvData.length; i++) {
+        const row = csvData[i];
+
+        try {
+          // Validate required fields
+          if (!row.name || !row.name.trim()) {
+            errors.push(`Row ${i + 1}: Category name is required`);
+            continue;
+          }
+
+          const newCategory = {
+            name: row.name.trim(),
+            parent_id: row.parent_id ? parseInt(row.parent_id) : null,
+            slug: row.slug
+              ? row.slug.trim().toLowerCase()
+              : row.name
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-|-$/g, ""),
+            description: row.description ? row.description.trim() : "",
+            image: row.image ? row.image.trim() : "",
+            status:
+              row.status &&
+              ["active", "inactive"].includes(row.status.toLowerCase())
+                ? row.status.toLowerCase()
+                : "active",
+          };
+
+          const category = await categoryModel.createCategory(
+            newCategory,
+            storeId
+          );
+
+          if (category.categoryId) {
+            inserted++;
+          }
+        } catch (error) {
+          console.error(`❌ Error importing row ${i + 1}:`, error.message);
+          errors.push(`Row ${i + 1}: ${error.message}`);
+        }
+      }
+
+      // Clean up uploaded file
+      try {
+        fs.unlinkSync(filePath);
+      } catch (cleanupError) {
+        console.warn(
+          "⚠️ Failed to cleanup uploaded file:",
+          cleanupError.message
+        );
+      }
+
+      // Invalidate cache
       // await redisClient.del(`category_tree_store_${storeId}`);
 
-      res.status(201).json({
-        status: "success",
-        message: `${inserted} categories imported successfully`,
-      });
+      const responseData = {
+        imported: inserted,
+        total: csvData.length,
+        errors: errors.length > 0 ? errors : undefined,
+      };
+
+      if (inserted === 0 && errors.length > 0) {
+        return res
+          .status(400)
+          .json(
+            formatResponse("error", "No categories were imported", responseData)
+          );
+      }
+
+      res
+        .status(201)
+        .json(
+          formatResponse(
+            "success",
+            `Successfully imported ${inserted} of ${csvData.length} categories`,
+            responseData
+          )
+        );
     } catch (error) {
       console.error("❌ Import Categories Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+
+      // Clean up uploaded file if it exists
+      if (req.file && req.file.path) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch (cleanupError) {
+          console.warn(
+            "⚠️ Failed to cleanup uploaded file:",
+            cleanupError.message
+          );
+        }
+      }
+
+      res.status(500).json(
+        formatResponse("error", "Failed to import categories", null, {
+          details: error.message,
+        })
+      );
     }
   },
-  // ✅ Get Category Tree with Redis caching
-  getCategoryTree: async (req, res) => {
+
+  /**
+   * ✅ Get Categories Statistics
+   * GET /api/categories/stats
+   */
+  getStats: async (req, res) => {
     try {
-      const storeId = req.user.storeId;
+      const { storeId } = req.user;
 
-      // const cacheKey = `category_tree_store_${storeId}`;
-      // const cachedData = await redisClient.get(cacheKey);
+      if (!storeId) {
+        return res
+          .status(400)
+          .json(formatResponse("error", "Store ID is missing in the token"));
+      }
 
-      // if (cachedData) {
-      //   return res.status(200).json({
-      //     status: "success",
-      //     message: "Category tree fetched from cache",
-      //     data: JSON.parse(cachedData),
-      //   });
-      // }
+      console.log("📊 Fetching category statistics for store:", storeId);
 
-      const tree = await categoryModel.getCategoryTree(storeId);
-      // await redisClient.setEx(cacheKey, 300, JSON.stringify(tree));
+      // Get all categories to calculate stats
+      const allCategories = await categoryModel.getAllCategoriesForStore(
+        storeId
+      );
 
-      res.status(200).json({
-        status: "success",
-        message: "Category tree fetched successfully",
-        data: tree,
-      });
-    } catch (error) {
-      console.error("❌ Get Category Tree Error:", error);
+      const stats = {
+        total: allCategories.length,
+        active: allCategories.filter((cat) => cat.status === "active").length,
+        inactive: allCategories.filter((cat) => cat.status === "inactive")
+          .length,
+        parentCategories: allCategories.filter((cat) => !cat.parent_id).length,
+        childCategories: allCategories.filter((cat) => cat.parent_id).length,
+        lastUpdated:
+          allCategories.length > 0
+            ? allCategories.reduce(
+                (latest, cat) =>
+                  new Date(cat.updated_at) > new Date(latest)
+                    ? cat.updated_at
+                    : latest,
+                allCategories[0].updated_at
+              )
+            : null,
+      };
+
       res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+        .status(200)
+        .json(
+          formatResponse(
+            "success",
+            "Category statistics fetched successfully",
+            stats
+          )
+        );
+    } catch (error) {
+      console.error("❌ Get Category Stats Error:", error);
+      res.status(500).json(
+        formatResponse("error", "Failed to fetch category statistics", null, {
+          details: error.message,
+        })
+      );
     }
   },
 };

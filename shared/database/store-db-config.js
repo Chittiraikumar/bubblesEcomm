@@ -13,8 +13,7 @@ const storePool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
-  acquireTimeout: 60000,
-  timeout: 60000,
+  connectTimeout: 10000,
 });
 
 // ✅ STEP 2: Set up error handler AFTER pool is created
@@ -28,8 +27,8 @@ async function testStoreDatabaseConnection() {
   try {
     const connection = await storePool.getConnection();
     console.log(
-      "✅ Store Database connected successfully!",
-      "database:",
+      "✅ Store database connected successfully.",
+      "Database:",
       process.env.STORE_DB_NAME
     );
     connection.release();
