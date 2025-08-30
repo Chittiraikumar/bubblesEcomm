@@ -1,169 +1,351 @@
 const inventoryModel = require("../models/inventoryModel");
+const {
+  formatResponse,
+} = require("../../../shared/middlewares/responseFormatter");
+
+// ✅ Async handler wrapper for consistent error handling
+const asyncHandler = (fn) => (req, res, next) => {
+  Promise.resolve(fn(req, res, next)).catch(next);
+};
 
 const inventoryController = {
-  // ✅ Create Inventory
-  createInventory: async (req, res) => {
-    try {
-      const data = req.body;
-      const inventory = await inventoryModel.createInventory(data);
-      res.status(201).json({
-        status: "success",
-        message: "Inventory record created",
-        data: inventory,
-      });
-    } catch (error) {
-      console.error("❌ Create Inventory Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+  /**
+   * ✅ Create Inventory with Enhanced Validation
+   */
+  createInventory: asyncHandler(async (req, res) => {
+    const {
+      product_id,
+      variant_id,
+      store_type,
+      stock_in,
+      stock_out,
+      transaction_type,
+    } = req.body;
+
+    // ✅ Input validation
+    if (!product_id || !variant_id) {
+      return res
+        .status(400)
+        .json(
+          formatResponse("error", "product_id and variant_id are required")
+        );
     }
-  },
 
-  // ✅ Get All Inventory
-  getAllInventory: async (req, res) => {
-    try {
-      const inventory = await inventoryModel.getAllInventory();
-      res.status(200).json({ status: "success", data: inventory });
-    } catch (error) {
-      console.error("❌ Get All Inventory Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
+    // ✅ Validate numeric fields
+    if ((stock_in && isNaN(stock_in)) || (stock_out && isNaN(stock_out))) {
+      return res
+        .status(400)
+        .json(
+          formatResponse(
+            "error",
+            "stock_in and stock_out must be valid numbers"
+          )
+        );
     }
-  },
 
-  getAvailableInventory: async (req, res) => {
-    try {
-      const { variantId } = req.params;
+    // ✅ Validate store_type
+    if (store_type && !["online", "offline"].includes(store_type)) {
+      return res
+        .status(400)
+        .json(
+          formatResponse("error", "store_type must be 'online' or 'offline'")
+        );
+    }
 
-      if (!variantId) {
-        return res.status(400).json({ error: "variantId is required" });
-      }
+    // ✅ Validate transaction_type
+    const validTransactionTypes = ["restock", "sale", "return", "damage"];
+    if (transaction_type && !validTransactionTypes.includes(transaction_type)) {
+      return res
+        .status(400)
+        .json(
+          formatResponse(
+            "error",
+            `transaction_type must be one of: ${validTransactionTypes.join(
+              ", "
+            )}`
+          )
+        );
+    }
 
-      const stock = await inventoryModel.getAvailableInventory(variantId);
+    const inventory = await inventoryModel.createInventory(req.body);
 
-      return res.status(200).json({
-        variantId,
-        available_stock: {
-          online: stock.online,
-          offline: stock.offline,
+    res
+      .status(201)
+      .json(
+        formatResponse(
+          "success",
+          "Inventory record created successfully",
+          inventory
+        )
+      );
+  }),
+
+  /**
+   * ✅ Get All Inventory with Pagination
+   */
+  getAllInventory: asyncHandler(async (req, res) => {
+    const page = parseInt(req.query.page) || 1;
+    const limit = Math.min(parseInt(req.query.limit) || 50, 100); // Max 100
+    const offset = (page - 1) * limit;
+
+    const [inventory, totalCount] = await Promise.all([
+      inventoryModel.getAllInventory(limit, offset),
+      inventoryModel.getInventoryCount(),
+    ]);
+
+    res.status(200).json(
+      formatResponse("success", "Inventory fetched successfully", {
+        inventory,
+        pagination: {
+          totalItems: totalCount,
+          totalPages: Math.ceil(totalCount / limit),
+          currentPage: page,
+          pageSize: limit,
         },
-      });
-    } catch (error) {
-      console.error("❌ Error in getAvailableInventory:", error);
-      res.status(500).json({ error: "Internal Server Error" });
+      })
+    );
+  }),
+
+  /**
+   * ✅ Get Available Inventory with Enhanced Response
+   */
+  getAvailableInventory: asyncHandler(async (req, res) => {
+    const { variantId } = req.params;
+
+    if (!variantId || isNaN(variantId)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid variant ID is required"));
     }
-  },
 
-  getInventorySummary: async (req, res) => {
-    try {
-      const { variantId } = req.params;
+    const stock = await inventoryModel.getAvailableInventory(variantId);
 
-      if (!variantId) {
-        return res.status(400).json({ error: "variantId is required" });
-      }
+    res.status(200).json(
+      formatResponse("success", "Available inventory fetched successfully", {
+        variantId: parseInt(variantId),
+        inventory: stock,
+      })
+    );
+  }),
 
-      const summary =
-        await inventoryModel.getInventorySummaryByTypeForAllStores(variantId);
+  /**
+   * ✅ Get Inventory Summary with Enhanced Data
+   */
+  getInventorySummary: asyncHandler(async (req, res) => {
+    const { variantId } = req.params;
 
-      return res.status(200).json({
-        variantId,
+    if (!variantId || isNaN(variantId)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid variant ID is required"));
+    }
+
+    const summary = await inventoryModel.getInventorySummaryByTypeForAllStores(
+      variantId
+    );
+
+    res.status(200).json(
+      formatResponse("success", "Inventory summary fetched successfully", {
+        variantId: parseInt(variantId),
         summary,
-      });
-    } catch (error) {
-      console.error("❌ Error in getInventorySummary:", error);
-      res.status(500).json({ error: "Internal Server Error" });
+      })
+    );
+  }),
+
+  /**
+   * ✅ Get Inventory by Variant and Store Type with Enhanced Validation
+   */
+  getInventoryByVariantAndStoreType: asyncHandler(async (req, res) => {
+    const { variantId } = req.params;
+    const { store_type } = req.query;
+
+    if (!variantId || isNaN(variantId)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid variant ID is required"));
     }
-  },
 
-  // ✅ Get Inventory by Variant ID and Store Type
-  getInventoryByVariantAndStoreType: async (req, res) => {
-    try {
-      const { variantId } = req.params;
-      const { store_type } = req.query;
+    const storeType = store_type === "offline" ? "offline" : "online"; // Default to 'online'
+    const inventory = await inventoryModel.getInventoryByVariantAndStoreType(
+      variantId,
+      storeType
+    );
 
-      if (!variantId) {
+    res.status(200).json(
+      formatResponse("success", "Inventory fetched successfully", {
+        variantId: parseInt(variantId),
+        storeType,
+        inventory,
+      })
+    );
+  }),
+
+  /**
+   * ✅ Get Inventory by ID with Validation
+   */
+  getInventoryById: asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    if (!id || isNaN(id)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid inventory ID is required"));
+    }
+
+    const inventory = await inventoryModel.getInventoryById(id);
+
+    if (!inventory) {
+      return res
+        .status(404)
+        .json(formatResponse("error", "Inventory record not found"));
+    }
+
+    res
+      .status(200)
+      .json(
+        formatResponse(
+          "success",
+          "Inventory record fetched successfully",
+          inventory
+        )
+      );
+  }),
+
+  /**
+   * ✅ Update Inventory with Enhanced Validation
+   */
+  updateInventory: asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const updateData = req.body;
+
+    if (!id || isNaN(id)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid inventory ID is required"));
+    }
+
+    // ✅ Validate numeric fields
+    if (
+      (updateData.stock_in !== undefined && isNaN(updateData.stock_in)) ||
+      (updateData.stock_out !== undefined && isNaN(updateData.stock_out))
+    ) {
+      return res
+        .status(400)
+        .json(
+          formatResponse(
+            "error",
+            "stock_in and stock_out must be valid numbers"
+          )
+        );
+    }
+
+    // ✅ Validate store_type
+    if (
+      updateData.store_type &&
+      !["online", "offline"].includes(updateData.store_type)
+    ) {
+      return res
+        .status(400)
+        .json(
+          formatResponse("error", "store_type must be 'online' or 'offline'")
+        );
+    }
+
+    // ✅ Check if inventory exists
+    const existingInventory = await inventoryModel.getInventoryById(id);
+    if (!existingInventory) {
+      return res
+        .status(404)
+        .json(formatResponse("error", "Inventory record not found"));
+    }
+
+    const result = await inventoryModel.updateInventory(id, updateData);
+
+    if (!result.success) {
+      return res
+        .status(500)
+        .json(formatResponse("error", "Failed to update inventory record"));
+    }
+
+    res.status(200).json(
+      formatResponse("success", "Inventory record updated successfully", {
+        inventoryId: id,
+        affectedRows: result.affectedRows,
+      })
+    );
+  }),
+
+  /**
+   * ✅ Delete Inventory with Enhanced Validation
+   */
+  deleteInventory: asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    if (!id || isNaN(id)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid inventory ID is required"));
+    }
+
+    // ✅ Check if inventory exists
+    const existingInventory = await inventoryModel.getInventoryById(id);
+    if (!existingInventory) {
+      return res
+        .status(404)
+        .json(formatResponse("error", "Inventory record not found"));
+    }
+
+    const deleted = await inventoryModel.deleteInventory(id);
+
+    if (!deleted) {
+      return res
+        .status(500)
+        .json(formatResponse("error", "Failed to delete inventory record"));
+    }
+
+    res
+      .status(200)
+      .json(formatResponse("success", "Inventory record deleted successfully"));
+  }),
+
+  /**
+   * ✅ Bulk Create Inventory Records
+   */
+  bulkCreateInventory: asyncHandler(async (req, res) => {
+    const { inventoryData } = req.body;
+
+    if (!Array.isArray(inventoryData) || inventoryData.length === 0) {
+      return res
+        .status(400)
+        .json(
+          formatResponse("error", "inventoryData must be a non-empty array")
+        );
+    }
+
+    // ✅ Validate each record
+    for (let i = 0; i < inventoryData.length; i++) {
+      const record = inventoryData[i];
+      if (!record.product_id || !record.variant_id) {
         return res
           .status(400)
-          .json({ error: "variantId is required in params" });
+          .json(
+            formatResponse(
+              "error",
+              `Record ${i + 1}: product_id and variant_id are required`
+            )
+          );
       }
-
-      const storeType = store_type === "offline" ? "offline" : "online"; // default to 'online'
-      const inventory = await inventoryModel.getInventoryByVariantAndStoreType(
-        variantId,
-        storeType
-      );
-
-      return res.status(200).json({ data: inventory });
-    } catch (error) {
-      console.error("Error fetching inventory:", error);
-      return res.status(500).json({ error: "Failed to fetch inventory data" });
     }
-  },
 
-  // ✅ Get Inventory by ID
-  getInventoryById: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const inventory = await inventoryModel.getInventoryById(id);
-      if (!inventory) {
-        return res
-          .status(404)
-          .json({ status: "error", message: "Inventory record not found" });
-      }
-      res.status(200).json({ status: "success", data: inventory });
-    } catch (error) {
-      console.error("❌ Get Inventory Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
-    }
-  },
+    const result = await inventoryModel.bulkCreateInventory(inventoryData);
 
-  // ✅ Update Inventory
-  updateInventory: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const data = req.body;
-
-      const updated = await inventoryModel.updateInventory(id, data);
-      if (!updated) {
-        return res
-          .status(404)
-          .json({ status: "error", message: "Inventory record not found" });
-      }
-
-      res.status(200).json({ status: "success", message: "Inventory updated" });
-    } catch (error) {
-      console.error("❌ Update Inventory Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
-    }
-  },
-
-  // ✅ Delete Inventory
-  deleteInventory: async (req, res) => {
-    try {
-      const id = req.params.id;
-
-      const deleted = await inventoryModel.deleteInventory(id);
-      if (!deleted) {
-        return res
-          .status(404)
-          .json({ status: "error", message: "Inventory record not found" });
-      }
-
-      res
-        .status(200)
-        .json({ status: "success", message: "Inventory record deleted" });
-    } catch (error) {
-      console.error("❌ Delete Inventory Error:", error);
-      res
-        .status(500)
-        .json({ status: "error", message: "Internal Server Error" });
-    }
-  },
+    res.status(201).json(
+      formatResponse("success", "Inventory records created successfully", {
+        recordsCreated: result.records.length,
+        records: result.records,
+      })
+    );
+  }),
 };
 
 module.exports = inventoryController;

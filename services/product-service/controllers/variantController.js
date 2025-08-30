@@ -1,79 +1,239 @@
 const variantModel = require("../models/variantModel");
+const {
+  formatResponse,
+} = require("../../../shared/middlewares/responseFormatter");
+
+// ✅ Async handler wrapper for consistent error handling
+const asyncHandler = (fn) => (req, res, next) => {
+  Promise.resolve(fn(req, res, next)).catch(next);
+};
 
 const variantController = {
-  // ✅ Create Variant
-  createVariant: async (req, res) => {
-    try {
-      const data = req.body;
-      const variant = await variantModel.createVariant(data);
-      res.status(201).json({ status: "success", message: "Variant created", data: variant });
-    } catch (error) {
-      console.error("❌ Create Variant Error:", error);
-      res.status(500).json({ status: "error", message: "Internal Server Error" });
-    }
-  },
+  /**
+   * ✅ Create Variant with Enhanced Validation
+   */
+  createVariant: asyncHandler(async (req, res) => {
+    const { product_id, sku, price, weight, status } = req.body;
 
-  // ✅ Get Variants by Product ID
-  getVariantsByProductId: async (req, res) => {
-    try {
-      const productId = req.params.productId;
-      const variants = await variantModel.getVariantsByProductId(productId);
-      res.status(200).json({ status: "success", data: variants });
-    } catch (error) {
-      console.error("❌ Get Variants Error:", error);
-      res.status(500).json({ status: "error", message: "Internal Server Error" });
+    // ✅ Input validation
+    if (!product_id || !sku) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "product_id and sku are required"));
     }
-  },
 
-  // ✅ Get Variant by ID
-  getVariantById: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const variant = await variantModel.getVariantById(id);
-      if (!variant) {
-        return res.status(404).json({ status: "error", message: "Variant not found" });
+    if (price !== undefined && (isNaN(price) || price < 0)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Price must be a valid positive number"));
+    }
+
+    // ✅ Check for duplicate SKU
+    const duplicateExists = await variantModel.checkDuplicateSKU(
+      sku,
+      product_id
+    );
+    if (duplicateExists) {
+      return res
+        .status(409)
+        .json(
+          formatResponse(
+            "error",
+            `SKU '${sku}' already exists for this product`
+          )
+        );
+    }
+
+    const variant = await variantModel.createVariant({
+      product_id,
+      sku,
+      price,
+      weight,
+      status,
+    });
+
+    res
+      .status(201)
+      .json(formatResponse("success", "Variant created successfully", variant));
+  }),
+
+  /**
+   * ✅ Get Variants by Product ID with Pagination
+   */
+  getVariantsByProductId: asyncHandler(async (req, res) => {
+    const { productId } = req.params;
+    const page = parseInt(req.query.page) || 1;
+    const limit = Math.min(parseInt(req.query.limit) || 20, 100); // Max 100
+    const offset = (page - 1) * limit;
+
+    // ✅ Validate product ID
+    if (!productId || isNaN(productId)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid product ID is required"));
+    }
+
+    const [variants, totalCount] = await Promise.all([
+      variantModel.getVariantsByProductId(productId, limit, offset),
+      variantModel.getVariantCountByProductId(productId),
+    ]);
+
+    res.status(200).json(
+      formatResponse("success", "Variants fetched successfully", {
+        variants,
+        pagination: {
+          totalItems: totalCount,
+          totalPages: Math.ceil(totalCount / limit),
+          currentPage: page,
+          pageSize: limit,
+        },
+      })
+    );
+  }),
+
+  /**
+   * ✅ Get Variant by ID with Validation
+   */
+  getVariantById: asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    // ✅ Validate variant ID
+    if (!id || isNaN(id)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid variant ID is required"));
+    }
+
+    const variant = await variantModel.getVariantById(id);
+
+    if (!variant) {
+      return res.status(404).json(formatResponse("error", "Variant not found"));
+    }
+
+    res
+      .status(200)
+      .json(formatResponse("success", "Variant fetched successfully", variant));
+  }),
+
+  /**
+   * ✅ Update Variant with Enhanced Validation
+   */
+  updateVariant: asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const updateData = req.body;
+
+    // ✅ Validate variant ID
+    if (!id || isNaN(id)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid variant ID is required"));
+    }
+
+    // ✅ Validate price if provided
+    if (
+      updateData.price !== undefined &&
+      (isNaN(updateData.price) || updateData.price < 0)
+    ) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Price must be a valid positive number"));
+    }
+
+    // ✅ Check if variant exists
+    const existingVariant = await variantModel.getVariantById(id);
+    if (!existingVariant) {
+      return res.status(404).json(formatResponse("error", "Variant not found"));
+    }
+
+    // ✅ Check for duplicate SKU if SKU is being updated
+    if (updateData.sku && updateData.sku !== existingVariant.sku) {
+      const duplicateExists = await variantModel.checkDuplicateSKU(
+        updateData.sku,
+        existingVariant.product_id,
+        id
+      );
+      if (duplicateExists) {
+        return res
+          .status(409)
+          .json(
+            formatResponse(
+              "error",
+              `SKU '${updateData.sku}' already exists for this product`
+            )
+          );
       }
-      res.status(200).json({ status: "success", data: variant });
-    } catch (error) {
-      console.error("❌ Get Variant Error:", error);
-      res.status(500).json({ status: "error", message: "Internal Server Error" });
     }
-  },
 
-  // ✅ Update Variant
-  updateVariant: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const data = req.body;
+    const result = await variantModel.updateVariant(id, updateData);
 
-      const updated = await variantModel.updateVariant(id, data);
-      if (!updated) {
-        return res.status(404).json({ status: "error", message: "Variant not found" });
-      }
-
-      res.status(200).json({ status: "success", message: "Variant updated" });
-    } catch (error) {
-      console.error("❌ Update Variant Error:", error);
-      res.status(500).json({ status: "error", message: "Internal Server Error" });
+    if (!result.success) {
+      return res
+        .status(400)
+        .json(formatResponse("error", result.message || "Update failed"));
     }
-  },
 
-  // ✅ Delete Variant
-  deleteVariant: async (req, res) => {
-    try {
-      const id = req.params.id;
+    res.status(200).json(
+      formatResponse("success", "Variant updated successfully", {
+        variantId: id,
+        affectedRows: result.affectedRows,
+      })
+    );
+  }),
 
-      const deleted = await variantModel.deleteVariant(id);
-      if (!deleted) {
-        return res.status(404).json({ status: "error", message: "Variant not found" });
-      }
+  /**
+   * ✅ Delete Variant with Enhanced Validation
+   */
+  deleteVariant: asyncHandler(async (req, res) => {
+    const { id } = req.params;
 
-      res.status(200).json({ status: "success", message: "Variant deleted" });
-    } catch (error) {
-      console.error("❌ Delete Variant Error:", error);
-      res.status(500).json({ status: "error", message: "Internal Server Error" });
+    // ✅ Validate variant ID
+    if (!id || isNaN(id)) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Valid variant ID is required"));
     }
-  }
+
+    // ✅ Check if variant exists
+    const existingVariant = await variantModel.getVariantById(id);
+    if (!existingVariant) {
+      return res.status(404).json(formatResponse("error", "Variant not found"));
+    }
+
+    const deleted = await variantModel.deleteVariant(id);
+
+    if (!deleted) {
+      return res
+        .status(500)
+        .json(formatResponse("error", "Failed to delete variant"));
+    }
+
+    res
+      .status(200)
+      .json(formatResponse("success", "Variant deleted successfully"));
+  }),
+
+  /**
+   * ✅ Get Variant by SKU
+   */
+  getVariantBySKU: asyncHandler(async (req, res) => {
+    const { productId, sku } = req.params;
+
+    if (!productId || !sku) {
+      return res
+        .status(400)
+        .json(formatResponse("error", "Product ID and SKU are required"));
+    }
+
+    const variant = await variantModel.getVariantBySKU(productId, sku);
+
+    if (!variant) {
+      return res.status(404).json(formatResponse("error", "Variant not found"));
+    }
+
+    res
+      .status(200)
+      .json(formatResponse("success", "Variant fetched successfully", variant));
+  }),
 };
 
 module.exports = variantController;
