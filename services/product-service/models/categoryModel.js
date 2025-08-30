@@ -1,30 +1,56 @@
 const pool = require("../database/db-config");
 
 const categoryModel = {
-  // ✅ Create Category
-  createCategory: async (data, storeId) => {
+  /**
+   * ✅ MISSING FUNCTION: Get Category by Name and Store ID
+   */
+  getCategoryByName: async (categoryName, storeId) => {
+    try {
+      const [rows] = await pool.query(
+        `SELECT id, name, store_id, status, description, created_at, updated_at
+         FROM categories 
+         WHERE name = ? AND store_id = ? AND status != 'deleted'
+         LIMIT 1`,
+        [categoryName, storeId]
+      );
+
+      return rows[0] || null;
+    } catch (error) {
+      console.error("❌ Error in getCategoryByName model:", error);
+      throw error;
+    }
+  },
+
+  /**
+   * ✅ UPDATED: Create Category - Fixed signature to match productBulkController expectations
+   */
+  createCategory: async (data) => {
     try {
       const [result] = await pool.query(
         `INSERT INTO categories (store_id, name, parent_id, slug, description, image, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
-          storeId,
+          data.store_id, // ✅ Now expects store_id from data object
           data.name,
           data.parent_id || null,
-          data.slug,
+          data.slug || data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
           data.description || "",
           data.image || "",
           data.status || "active",
         ]
       );
-      return { categoryId: result.insertId };
+
+      return {
+        categoryId: result.insertId,
+        id: result.insertId, // ✅ Added alias for compatibility
+      };
     } catch (error) {
       console.error("❌ Error in createCategory model:", error);
       throw error;
     }
   },
 
-  // ✅ Get Categories with search, filter, pagination
+  // ✅ Keep all your existing functions below...
   getCategories: async ({
     storeId,
     search = "",
@@ -84,7 +110,6 @@ const categoryModel = {
     }
   },
 
-  // ✅ Get a single category by ID
   getCategoryById: async (id) => {
     try {
       const [categories] = await pool.query(
@@ -98,7 +123,6 @@ const categoryModel = {
     }
   },
 
-  // ✅ Get a category by ID + Store (for extra security)
   getCategoryByIdWithStore: async (id, storeId) => {
     try {
       const [rows] = await pool.query(
@@ -112,7 +136,6 @@ const categoryModel = {
     }
   },
 
-  // ✅ Update Category
   updateCategory: async (id, data) => {
     try {
       const fields = [];
@@ -165,7 +188,6 @@ const categoryModel = {
     }
   },
 
-  // ✅ Soft Delete Category
   deleteCategory: async (id, storeId) => {
     try {
       const [result] = await pool.query(
@@ -179,7 +201,6 @@ const categoryModel = {
     }
   },
 
-  // ✅ Get all categories flat (for tree)
   getAllCategoriesForStore: async (storeId) => {
     try {
       const [categories] = await pool.query(
@@ -193,7 +214,6 @@ const categoryModel = {
     }
   },
 
-  // ✅ Category Tree Structure
   getCategoryTree: async (storeId) => {
     try {
       const categories = await categoryModel.getAllCategoriesForStore(storeId);

@@ -9,6 +9,7 @@ const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
 const fs = require("fs").promises;
+const fsSync = require("fs");
 const path = require("path");
 
 // ✅ Helper function to generate slug
@@ -28,18 +29,39 @@ const asyncHandler = (fn) => (req, res, next) => {
 
 const productBulkController = {
   /**
-   * ✅ Enhanced Import Products CSV with Flat Structure
+   * ✅ Enhanced Import Products CSV with Directory Creation & File Verification
    */
   importProductsCSV: asyncHandler(async (req, res) => {
-    // ✅ Get store ID from authenticated user token (not from CSV)
-    const storeId = req.user?.store_id || req.store?.id;
+    // ✅ FIXED: Get store ID from JWT token with correct property name
+    const storeId = req.user?.storeId || req.user?.store_id;
+
+    console.log("🔍 JWT User Object:", req.user); // Debug log
+    console.log("🏪 Store ID:", storeId); // Debug log
 
     if (!storeId) {
-      return res
-        .status(400)
-        .json(
-          formatResponse("error", "Store ID not found in authentication token")
-        );
+      console.error("❌ Store ID not found. JWT user object:", req.user);
+      return res.status(400).json(
+        formatResponse("error", "Store ID not found in authentication token", {
+          debug: {
+            userObject: req.user,
+            availableProperties: req.user
+              ? Object.keys(req.user)
+              : "No user object",
+          },
+        })
+      );
+    }
+
+    // ✅ SOLUTION 1: CREATE UPLOAD DIRECTORY IF IT DOESN'T EXIST
+    const projectRoot = process.cwd();
+    const uploadsDir = path.join(projectRoot, "uploads", "imports");
+
+    try {
+      await fs.mkdir(uploadsDir, { recursive: true });
+      console.log("📁 Upload directory ensured:", uploadsDir);
+    } catch (error) {
+      console.error("❌ Directory creation error:", error);
+      // Continue - directory might already exist
     }
 
     if (!req.file) {
@@ -48,9 +70,27 @@ const productBulkController = {
         .json(formatResponse("error", "CSV file is required"));
     }
 
-    // ✅ File validation
+    // ✅ SOLUTION 1: VERIFY FILE EXISTS BEFORE PROCESSING
+    try {
+      await fs.access(req.file.path);
+      console.log("📄 File verified at path:", req.file.path);
+    } catch (error) {
+      console.error("❌ File access error:", error);
+      return res
+        .status(400)
+        .json(formatResponse("error", "Uploaded file not found or corrupted"));
+    }
+
+    // ✅ Additional file validation
     const maxFileSize = 10 * 1024 * 1024; // 10MB
     if (req.file.size > maxFileSize) {
+      // Clean up file
+      try {
+        await fs.unlink(req.file.path);
+      } catch (cleanupError) {
+        console.error("❌ File cleanup error:", cleanupError);
+      }
+
       return res
         .status(400)
         .json(
@@ -58,16 +98,29 @@ const productBulkController = {
         );
     }
 
+    // ✅ Verify CSV file type
     if (
       req.file.mimetype !== "text/csv" &&
       !req.file.originalname.endsWith(".csv")
     ) {
+      // Clean up file
+      try {
+        await fs.unlink(req.file.path);
+      } catch (cleanupError) {
+        console.error("❌ File cleanup error:", cleanupError);
+      }
+
       return res
         .status(400)
         .json(formatResponse("error", "Only CSV files are allowed"));
     }
 
     try {
+      console.log("🔍 Processing CSV file:", req.file.originalname);
+      console.log("📂 File path:", req.file.path);
+      console.log("📊 File size:", req.file.size, "bytes");
+      console.log("🏪 Using Store ID:", storeId);
+
       const csvFile = req.file.path;
       const rows = await parseCSV(csvFile);
 
@@ -104,10 +157,16 @@ const productBulkController = {
         },
       };
 
+      console.log(
+        `📝 Processing ${rows.length} rows with Store ID: ${storeId}...`
+      );
+
       // ✅ Process each row
       for (let i = 0; i < rows.length; i++) {
         try {
           const row = rows[i];
+
+          console.log(`🔄 Processing row ${i + 1}/${rows.length}`);
 
           // ✅ Validate required fields
           if (!row["Category Name"] || !row["Category Name"].trim()) {
@@ -135,6 +194,7 @@ const productBulkController = {
             "stock_out",
             "transaction_type",
           ];
+
           const inventoryFieldsProvided = inventoryColumns.filter(
             (col) =>
               row[col] !== undefined && row[col] !== null && row[col] !== ""
@@ -169,7 +229,6 @@ const productBulkController = {
                 status: "active",
                 description: `Auto-created during product import`,
               };
-
               category = await categoryModel.createCategory(categoryData);
               importResults.details.categoriesCreated++;
             }
@@ -227,7 +286,13 @@ const productBulkController = {
             status: status,
           };
 
-          const createdProduct = await productModel.createProduct(productData);
+          const createdProduct = await productModel.createProduct({
+            productData,
+            variants: [],
+            media: [],
+            createdBy: req.user?.id || 1,
+          });
+
           const productId = createdProduct.productId || createdProduct.id;
 
           if (!productId) {
@@ -267,7 +332,6 @@ const productBulkController = {
 
           const createdVariant = await variantModel.createVariant(variantData);
           const variantId = createdVariant.variantId || createdVariant.id;
-
           importResults.details.variants++;
 
           // ✅ Handle Attributes (Optional - but if provided, all three required)
@@ -293,14 +357,12 @@ const productBulkController = {
             } else {
               // ✅ Create Attribute
               const attributeData = {
-                product_id: productId,
                 variant_id: variantId,
-                name: attributeName.trim(),
-                value: attributeValue.trim(),
+                attribute_name: attributeName.trim(),
+                attribute_value: attributeValue.trim(),
                 unit: attributeUnit.trim(),
-                type: "text",
+                status: "active",
               };
-
               await attributeModel.createAttribute(attributeData);
               importResults.details.attributes++;
             }
@@ -315,7 +377,6 @@ const productBulkController = {
                 type: "image",
                 is_primary: true,
               };
-
               await mediaModel.createMedia(mediaData);
               importResults.details.media++;
             } catch (error) {
@@ -339,6 +400,7 @@ const productBulkController = {
               const transactionType = row["transaction_type"]
                 .toLowerCase()
                 .trim();
+
               if (
                 !["sale", "restock", "return", "damaged"].includes(
                   transactionType
@@ -383,6 +445,7 @@ const productBulkController = {
           }
 
           importResults.imported++;
+          console.log(`✅ Successfully imported row ${i + 1}`);
         } catch (error) {
           importResults.failed++;
           importResults.errors.push({
@@ -396,6 +459,7 @@ const productBulkController = {
       // ✅ Clean up uploaded file
       try {
         await fs.unlink(csvFile);
+        console.log("🗑️ Cleaned up uploaded file");
       } catch (cleanupError) {
         console.error("❌ File cleanup error:", cleanupError);
       }
@@ -405,6 +469,13 @@ const productBulkController = {
         importResults.imported > 0
           ? `Import completed: ${importResults.imported} products imported successfully`
           : "Import failed: No products were imported";
+
+      console.log("📊 Import Summary:", {
+        total: rows.length,
+        imported: importResults.imported,
+        failed: importResults.failed,
+        storeId: storeId,
+      });
 
       return res.status(statusCode).json(
         formatResponse("success", message, {
@@ -416,6 +487,7 @@ const productBulkController = {
               (importResults.imported / rows.length) *
               100
             ).toFixed(1)}%`,
+            storeId: storeId,
           },
           details: importResults.details,
           errors: importResults.errors.slice(0, 50), // Limit error details to first 50
@@ -428,14 +500,18 @@ const productBulkController = {
       if (req.file?.path) {
         try {
           await fs.unlink(req.file.path);
+          console.log("🗑️ Cleaned up file after error");
         } catch (cleanupError) {
           console.error("❌ File cleanup error:", cleanupError);
         }
       }
 
-      return res
-        .status(500)
-        .json(formatResponse("error", "Import failed due to internal error"));
+      return res.status(500).json(
+        formatResponse("error", "Import failed due to internal error", {
+          details: error.message,
+          timestamp: new Date().toISOString(),
+        })
+      );
     }
   }),
 
@@ -484,24 +560,44 @@ const productBulkController = {
       },
     ];
 
-    const exportsDir = path.join(__dirname, "../../../exports");
-    await fs.mkdir(exportsDir, { recursive: true });
+    // ✅ SOLUTION 1: Ensure exports directory exists
+    const projectRoot = process.cwd();
+    const exportsDir = path.join(projectRoot, "exports");
+
+    try {
+      await fs.mkdir(exportsDir, { recursive: true });
+    } catch (error) {
+      console.error("❌ Exports directory creation error:", error);
+    }
 
     const filename = `product-import-template-${Date.now()}.csv`;
     const outputPath = path.join(exportsDir, filename);
 
-    await jsonToCSV(sampleData, outputPath);
+    try {
+      await jsonToCSV(sampleData, outputPath);
 
-    return res.download(outputPath, filename, (err) => {
-      if (err) {
-        console.error("❌ Template download error:", err);
-        return res
-          .status(500)
-          .json(formatResponse("error", "Template download failed"));
-      }
-      // ✅ Clean up file after download
-      fs.unlink(outputPath).catch(console.error);
-    });
+      return res.download(outputPath, filename, async (err) => {
+        if (err) {
+          console.error("❌ Template download error:", err);
+          return res
+            .status(500)
+            .json(formatResponse("error", "Template download failed"));
+        }
+
+        // ✅ Clean up file after successful download
+        try {
+          await fs.unlink(outputPath);
+          console.log("🗑️ Template file cleaned up");
+        } catch (cleanupError) {
+          console.error("❌ Template cleanup error:", cleanupError);
+        }
+      });
+    } catch (error) {
+      console.error("❌ Template creation error:", error);
+      return res
+        .status(500)
+        .json(formatResponse("error", "Failed to create template file"));
+    }
   }),
 };
 
