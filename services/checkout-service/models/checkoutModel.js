@@ -1,4 +1,9 @@
-const pool = require("../database/db-config");
+const {
+  checkoutPool,
+  cartPool,
+  prodPool,
+  storePool,
+} = require("../database/db-config");
 const { v4: uuidv4 } = require("uuid");
 
 const CURRENCY = process.env.CURRENCY_CODE || "INR";
@@ -61,19 +66,15 @@ async function checkStockForVariants(items, storeType) {
   const variantIds = [...new Set(items.map((i) => i.product_variant_id))];
   if (!variantIds.length) return { ok: true, stockMap: {} };
 
-  const connection = await pool.getConnection();
-
+  const connection = await prodPool.getConnection(); // ✅ Use prodPool
   try {
-    await connection.query(`USE ${process.env.PRODUCT_DB_NAME}`);
-
+    // ✅ No USE statement needed - prodPool connects to product DB
     const [rows] = await connection.query(
-      `
-      SELECT variant_id, store_type,
-             (SUM(stock_in) - SUM(stock_out)) AS available_stock
-        FROM product_inventory
+      `SELECT variant_id, store_type,
+       (SUM(stock_in) - SUM(stock_out)) AS available_stock
+       FROM product_inventory
        WHERE variant_id IN (?)
-       GROUP BY variant_id, store_type
-    `,
+       GROUP BY variant_id, store_type`,
       [variantIds]
     );
 
@@ -102,20 +103,19 @@ async function checkStockForVariants(items, storeType) {
 }
 
 async function softDeleteCart(cartId) {
-  const connection = await pool.getConnection();
-
+  const connection = await cartPool.getConnection(); // ✅ Use cartPool
   try {
-    await connection.query(`USE ${process.env.CART_DB_NAME}`);
+    // ✅ No USE statement needed - cartPool connects to cart DB
     await connection.query(
       `UPDATE carts SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
       [cartId]
     );
     await connection.query(
-      `UPDATE cart_items SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
+      `UPDATE cart_items SET deleted_at = NOW() WHERE cart_id = ? AND deleted_at IS NULL`,
       [cartId]
     );
     await connection.query(
-      `UPDATE cart_products SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
+      `UPDATE cart_products SET deleted_at = NOW() WHERE cart_item_id IN (SELECT id FROM cart_items WHERE cart_id = ?) AND deleted_at IS NULL`,
       [cartId]
     );
   } finally {
@@ -136,16 +136,13 @@ async function consumeStock(items, storeType) {
     "sale",
   ]);
 
-  const connection = await pool.getConnection();
-
+  const connection = await prodPool.getConnection(); // ✅ Use prodPool
   try {
-    await connection.query(`USE ${process.env.PRODUCT_DB_NAME}`);
+    // ✅ No USE statement needed
     await connection.query(
-      `
-      INSERT INTO product_inventory
-        (product_id, variant_id, store_type, stock_in, stock_out, transaction_type)
-      VALUES ?
-    `,
+      `INSERT INTO product_inventory
+       (product_id, variant_id, store_type, stock_in, stock_out, transaction_type)
+       VALUES ?`,
       [rows]
     );
   } finally {
@@ -167,11 +164,10 @@ const checkoutModel = {
     storeType = "online",
     channel = "web",
   }) => {
-    const connection = await pool.getConnection();
-
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
       await connection.beginTransaction();
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      // ✅ No USE statement needed - checkoutPool connects to checkout DB
 
       // 1. Revalidate stock
       const { ok, error } = await checkStockForVariants(items, storeType);
@@ -186,14 +182,12 @@ const checkoutModel = {
       // 3. Insert order
       const orderUUID = uuidv4();
       const [orderRes] = await connection.query(
-        `
-      INSERT INTO orders
-        (uuid, user_id, placed_by, store_id,
-         cart_id, cart_label, store_type, channel,
-         status, payment_status, currency,
-         subtotal, tax_total, shipping_total, discount_total, grand_total)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', 'unpaid', ?, ?, ?, ?, ?, ?)
-    `,
+        `INSERT INTO orders
+         (uuid, user_id, placed_by, store_id,
+          cart_id, cart_label, store_type, channel,
+          status, payment_status, currency,
+          subtotal, tax_total, shipping_total, discount_total, grand_total)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', 'unpaid', ?, ?, ?, ?, ?, ?)`,
         [
           orderUUID,
           userId,
@@ -211,6 +205,7 @@ const checkoutModel = {
           totals.grand_total,
         ]
       );
+
       const orderId = orderRes.insertId;
 
       // 4. Update order_number
@@ -228,13 +223,11 @@ const checkoutModel = {
         // Offline checkout — addresses optional
         if (shippingAddress) {
           const [sRes] = await connection.query(
-            `
-            INSERT INTO order_addresses
-              (order_id, user_id, address_type, contact_name, phone, email,
-               addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
-               latitude, longitude, source_customer_address_id, source_store_id)
-            VALUES (?, ?, 'shipping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
+            `INSERT INTO order_addresses
+             (order_id, user_id, address_type, contact_name, phone, email,
+              addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
+              latitude, longitude, source_customer_address_id, source_store_id)
+             VALUES (?, ?, 'shipping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               orderId,
               userId,
@@ -256,15 +249,14 @@ const checkoutModel = {
           );
           shippingAddressId = sRes.insertId;
         }
+
         if (billingAddress) {
           const [bRes] = await connection.query(
-            `
-            INSERT INTO order_addresses
-              (order_id, user_id, address_type, contact_name, phone, email,
-               addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
-               latitude, longitude, source_customer_address_id, source_store_id)
-            VALUES (?, ?, 'billing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
+            `INSERT INTO order_addresses
+             (order_id, user_id, address_type, contact_name, phone, email,
+              addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
+              latitude, longitude, source_customer_address_id, source_store_id)
+             VALUES (?, ?, 'billing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               orderId,
               userId,
@@ -292,13 +284,11 @@ const checkoutModel = {
           shippingAddressId = shippingAddress.source_customer_address_id;
         } else if (shippingAddress) {
           const [sRes] = await connection.query(
-            `
-            INSERT INTO order_addresses
-              (order_id, user_id, address_type, contact_name, phone, email,
-               addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
-               latitude, longitude, source_customer_address_id, source_store_id)
-            VALUES (?, ?, 'shipping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
+            `INSERT INTO order_addresses
+             (order_id, user_id, address_type, contact_name, phone, email,
+              addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
+              latitude, longitude, source_customer_address_id, source_store_id)
+             VALUES (?, ?, 'shipping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               orderId,
               userId,
@@ -327,13 +317,11 @@ const checkoutModel = {
           billingAddressId = billingAddress.source_customer_address_id;
         } else if (billingAddress) {
           const [bRes] = await connection.query(
-            `
-            INSERT INTO order_addresses
-              (order_id, user_id, address_type, contact_name, phone, email,
-               addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
-               latitude, longitude, source_customer_address_id, source_store_id)
-            VALUES (?, ?, 'billing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
+            `INSERT INTO order_addresses
+             (order_id, user_id, address_type, contact_name, phone, email,
+              addr_line1, addr_line2, addr_line3, city, state, postal_code, country,
+              latitude, longitude, source_customer_address_id, source_store_id)
+             VALUES (?, ?, 'billing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               orderId,
               userId,
@@ -372,13 +360,11 @@ const checkoutModel = {
         const lineTotal = lineSubtotal;
 
         await connection.query(
-          `
-        INSERT INTO order_items
-          (order_id, user_id, cart_item_id, product_id, product_uuid, product_variant_id,
-           sku, product_name, category_name, attribute_name, attribute_value,
-           attribute_unit, image_url, quantity, price, line_subtotal, line_total)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
+          `INSERT INTO order_items
+           (order_id, user_id, cart_item_id, product_id, product_uuid, product_variant_id,
+            sku, product_name, category_name, attribute_name, attribute_value,
+            attribute_unit, image_url, quantity, price, line_subtotal, line_total)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             orderId,
             userId,
@@ -403,20 +389,18 @@ const checkoutModel = {
 
       // 7. History
       await connection.query(
-        `
-      INSERT INTO order_history
-        (order_id, user_id, action, from_status, to_status, note, changed_by)
-      VALUES (?, ?, 'created', NULL, 'pending_payment', 'Order created from cart', ?)
-    `,
+        `INSERT INTO order_history
+         (order_id, user_id, action, from_status, to_status, note, changed_by)
+         VALUES (?, ?, 'created', NULL, 'pending_payment', 'Order created from cart', ?)`,
         [orderId, userId, placedBy]
       );
 
       // 8. Reduce stock
       await consumeStock(items, storeType || "online");
-
       await softDeleteCart(cartId);
 
       await connection.commit();
+
       return {
         id: orderId,
         uuid: orderUUID,
@@ -441,14 +425,13 @@ const checkoutModel = {
     paymentMethodCode,
     paymentRef,
   }) => {
-    const connection = await pool.getConnection();
-
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
       await connection.beginTransaction();
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      // ✅ No USE statement needed
 
       const [orders] = await connection.query(
-        `SELECT * FROM orders WHERE id =? AND deleted_at IS NULL AND NOT (payment_status <=> 'paid') FOR UPDATE`,
+        `SELECT * FROM orders WHERE id = ? AND deleted_at IS NULL AND NOT (payment_status <=> 'paid') FOR UPDATE`,
         [orderId]
       );
 
@@ -456,15 +439,13 @@ const checkoutModel = {
         await connection.rollback();
         return { error: "Order not found." };
       }
+
       const order = orders[0];
-      await connection.query(`USE ${process.env.DB_NAME}`);
 
       const [payRes] = await connection.query(
-        `
-        INSERT INTO order_payments
-          (order_id, user_id, payment_method_code, payment_ref, amount, currency, status, captured_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'captured', NOW())
-      `,
+        `INSERT INTO order_payments
+         (order_id, user_id, payment_method_code, payment_ref, amount, currency, status, captured_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'captured', NOW())`,
         [
           orderId,
           userId,
@@ -476,7 +457,6 @@ const checkoutModel = {
       );
 
       const orderPaymentId = payRes.insertId;
-
       const newPaid = num(order.total_paid) + num(amount);
       let paymentStatus = "partial";
       if (newPaid >= num(order.grand_total)) paymentStatus = "paid";
@@ -492,11 +472,9 @@ const checkoutModel = {
       );
 
       await connection.query(
-        `
-        INSERT INTO order_history
-          (order_id, user_id, action, from_status, to_status, note, changed_by)
-        VALUES (?, ?, 'payment', ?, ?, 'Order created from cart', ?)
-      `,
+        `INSERT INTO order_history
+         (order_id, user_id, action, from_status, to_status, note, changed_by)
+         VALUES (?, ?, 'payment', ?, ?, ?, ?)`,
         [
           orderId,
           userId,
@@ -524,6 +502,7 @@ const checkoutModel = {
         payment_status: paymentStatus,
         order_status: newStatus,
         total_paid: newPaid,
+        invoice,
       };
     } catch (err) {
       await connection.rollback();
@@ -533,28 +512,30 @@ const checkoutModel = {
     }
   },
 
-  /* ---------------------------------------------------
-   * Create Invoice From Order (can be called independently)
-   * Pass open transaction connection optionally
-   * --------------------------------------------------- */
+  /* Create Invoice From Order */
   createInvoiceFromOrder: async ({ orderId, userId, connection }) => {
     let ownConn = false;
-
     if (!connection) {
-      connection = await pool.getConnection();
+      connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
       ownConn = true;
-      await connection.query(`USE ${process.env.DB_NAME}`);
     }
+
     try {
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      if (ownConn) {
+        await connection.beginTransaction();
+      }
+
+      // ✅ No USE statement needed - connection is already on checkout DB
+
       // read order
       const [orders] = await connection.query(
         `SELECT * FROM orders WHERE id=? LIMIT 1`,
         [orderId]
       );
+
       if (!orders.length) throw new Error("Order not found for invoice.");
       const order = orders[0];
-      await connection.query(`USE ${process.env.DB_NAME}`);
+
       // read order_items
       const [items] = await connection.query(
         `SELECT * FROM order_items WHERE order_id=?`,
@@ -563,14 +544,11 @@ const checkoutModel = {
 
       // insert invoice
       const invUUID = uuidv4();
-      await connection.query(`USE ${process.env.DB_NAME}`);
       const [invRes] = await connection.query(
-        `
-        INSERT INTO invoices
-          (uuid, order_id, user_id, store_id, status, currency,
-           subtotal, tax_total, discount_total, grand_total, amount_paid, amount_due, issued_at)
-        VALUES (?, ?, ?, ?, 'issued', ?, ?, ?, ?, ?, ?, ?, NOW())
-      `,
+        `INSERT INTO invoices
+         (uuid, order_id, user_id, store_id, status, currency,
+          subtotal, tax_total, discount_total, grand_total, amount_paid, amount_due, issued_at)
+         VALUES (?, ?, ?, ?, 'issued', ?, ?, ?, ?, ?, ?, ?, NOW())`,
         [
           invUUID,
           orderId,
@@ -585,17 +563,24 @@ const checkoutModel = {
           Math.max(0, num(order.grand_total) - num(order.total_paid)),
         ]
       );
+
       const invoiceId = invRes.insertId;
-      await connection.query(`USE ${process.env.STORE_DB_NAME}`);
-      const storeId = order.store_id;
-      const [stores] = await connection.query(
-        `
-                SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
-                FROM stores
-                WHERE id = ? AND is_deleted = FALSE
-            `,
-        [storeId]
-      );
+
+      // Get store information using storePool
+      const storeConnection = await storePool.getConnection(); // ✅ Use storePool
+      let stores = [];
+      try {
+        // ✅ No USE statement needed - storePool connects to store DB
+        const [storeRows] = await storeConnection.query(
+          `SELECT id, uuid, store_name, domain_name, store_prefix, store_suffix, location, address
+           FROM stores
+           WHERE id = ? AND is_deleted = FALSE`,
+          [order.store_id]
+        );
+        stores = storeRows;
+      } finally {
+        storeConnection.release();
+      }
 
       // generate invoice number
       const invoiceNumber = buildInvoiceNumber({
@@ -603,7 +588,7 @@ const checkoutModel = {
         invoiceId,
         store_suffix: stores[0]?.store_suffix,
       });
-      await connection.query(`USE ${process.env.DB_NAME}`);
+
       await connection.query(
         `UPDATE invoices SET invoice_number=? WHERE id=?`,
         [invoiceNumber, invoiceId]
@@ -611,13 +596,10 @@ const checkoutModel = {
 
       // insert invoice_items
       for (const it of items) {
-        await connection.query(`USE ${process.env.DB_NAME}`);
         await connection.query(
-          `
-          INSERT INTO invoice_items
-            (invoice_id, user_id, order_item_id, description, quantity, price, line_subtotal, line_total)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `,
+          `INSERT INTO invoice_items
+           (invoice_id, user_id, order_item_id, description, quantity, price, line_subtotal, line_total)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             invoiceId,
             userId,
@@ -633,7 +615,6 @@ const checkoutModel = {
 
       // Mark invoice status -> paid if order already paid
       if (order.payment_status === "paid") {
-        await connection.query(`USE ${process.env.DB_NAME}`);
         await connection.query(
           `UPDATE invoices SET status='paid', paid_at=NOW(), amount_due=0 WHERE id=?`,
           [invoiceId]
@@ -641,14 +622,10 @@ const checkoutModel = {
       }
 
       // History
-      await connection.query(`USE ${process.env.DB_NAME}`);
-
       await connection.query(
-        `
-        INSERT INTO order_history
-          (order_id, user_id, action, from_status, to_status, note, changed_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `,
+        `INSERT INTO order_history
+         (order_id, user_id, action, from_status, to_status, note, changed_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           orderId,
           userId,
@@ -662,28 +639,27 @@ const checkoutModel = {
 
       if (ownConn) {
         await connection.commit();
-        connection.release();
       }
 
       return { id: invoiceId, uuid: invUUID, invoice_number: invoiceNumber };
     } catch (err) {
       if (ownConn) {
         await connection.rollback();
-        connection.release();
       }
       throw err;
+    } finally {
+      if (ownConn) {
+        connection.release();
+      }
     }
   },
 
-  /* ---------------------------------------------------
-   * Create Shipment (ordered/packed)
-   * --------------------------------------------------- */
+  /* Create Shipment */
   createShipment: async ({ orderId, userId, shipmentData }) => {
-    const connection = await pool.getConnection();
-
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
       await connection.beginTransaction();
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      // ✅ No USE statement needed
 
       // Validate order
       const [orders] = await connection.query(
@@ -708,9 +684,9 @@ const checkoutModel = {
 
       // Insert shipment record
       await connection.query(
-        `INSERT INTO shipments 
-        (id, order_id, status_code, tracking_number, carrier, created_by, created_at) 
-       VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+        `INSERT INTO shipments
+         (id, order_id, status_code, tracking_number, carrier, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, NOW())`,
         [
           shipmentId,
           orderId,
@@ -731,22 +707,24 @@ const checkoutModel = {
         ]);
 
         await connection.query(
-          `INSERT INTO shipment_items 
-          (id, shipment_id, order_product_id, quantity) 
-         VALUES ?`,
+          `INSERT INTO shipment_items
+           (id, shipment_id, order_product_id, quantity)
+           VALUES ?`,
           [shipmentItemsValues]
         );
       }
 
       // Add order history entry
       await connection.query(
-        `INSERT INTO order_histories 
-        (id, order_id, action, notes, created_by, created_at) 
-       VALUES (?, ?, ?, ?, ?, NOW())`,
+        `INSERT INTO order_history
+         (order_id, user_id, action, from_status, to_status, note, changed_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
-          uuidv4(),
           orderId,
+          userId,
           "shipment_created",
+          order.status,
+          order.status,
           `Shipment ${shipmentId} created with status ${
             shipmentData.status_code || "ordered"
           }`,
@@ -759,9 +737,9 @@ const checkoutModel = {
       // Fetch and return shipment details
       const [shipmentDetails] = await connection.query(
         `SELECT s.*, si.order_product_id, si.quantity
-       FROM shipments s
-       LEFT JOIN shipment_items si ON s.id = si.shipment_id
-       WHERE s.id = ?`,
+         FROM shipments s
+         LEFT JOIN shipment_items si ON s.id = si.shipment_id
+         WHERE s.id = ?`,
         [shipmentId]
       );
 
@@ -775,26 +753,27 @@ const checkoutModel = {
     }
   },
 
-  /* ---------------------------------------------------
-   * Update Shipment Status (and reflect in Order)
-   * --------------------------------------------------- */
+  /* Update Shipment Status */
   updateShipmentStatus: async ({ shipmentId, toStatus, message = null }) => {
     if (!SHIPMENT_FLOW[toStatus]) {
       return { error: `Invalid shipment status: ${toStatus}` };
     }
 
-    const connection = await pool.getConnection();
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      await connection.beginTransaction();
+      // ✅ No USE statement needed
 
       const [ships] = await connection.query(
         `SELECT * FROM shipments WHERE id=? FOR UPDATE`,
         [shipmentId]
       );
+
       if (!ships.length) {
         await connection.rollback();
         return { error: "Shipment not found." };
       }
+
       const ship = ships[0];
       const fromStatus = ship.status;
 
@@ -816,11 +795,9 @@ const checkoutModel = {
       );
 
       await connection.query(
-        `
-        INSERT INTO shipment_events
-          (shipment_id, event_status, message)
-        VALUES (?, ?, ?)
-      `,
+        `INSERT INTO shipment_events
+         (shipment_id, event_status, message)
+         VALUES (?, ?, ?)`,
         [shipmentId, toStatus, message || null]
       );
 
@@ -833,13 +810,14 @@ const checkoutModel = {
         delivered: "delivered",
         cancelled: "cancelled",
       };
-      const newOrderStatus = orderStatusMap[toStatus];
 
+      const newOrderStatus = orderStatusMap[toStatus];
       if (newOrderStatus) {
         const [ordRows] = await connection.query(
           `SELECT id, status FROM orders WHERE id=?`,
           [ship.order_id]
         );
+
         if (ordRows.length) {
           const ord = ordRows[0];
           if (ord.status !== newOrderStatus) {
@@ -847,12 +825,11 @@ const checkoutModel = {
               newOrderStatus,
               ord.id,
             ]);
+
             await connection.query(
-              `
-              INSERT INTO order_history
-                (order_id, action, from_status, to_status, note)
-              VALUES (?, 'status', ?, ?, ?)
-            `,
+              `INSERT INTO order_history
+               (order_id, action, from_status, to_status, note)
+               VALUES (?, 'status', ?, ?, ?)`,
               [ord.id, ord.status, newOrderStatus, `Shipment ${toStatus}`]
             );
           }
@@ -869,18 +846,20 @@ const checkoutModel = {
     }
   },
 
-  /* ---------------------------------------------------
-   * Get Order by ID (with addresses, items, payments, invoices, shipments)
-   * --------------------------------------------------- */
+  /* Get Order by ID */
   getOrderById: async (orderId) => {
-    const connection = await pool.getConnection();
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
+      // ✅ No USE statement needed
+
       // order
       const [orders] = await connection.query(
         `SELECT * FROM orders WHERE id=? AND deleted_at IS NULL`,
         [orderId]
       );
+
       if (!orders.length) return null;
+
       const order = orders[0];
 
       const [addresses] = await connection.query(
@@ -918,22 +897,23 @@ const checkoutModel = {
 
   /* Cancel Order */
   cancelOrder: async ({ orderId, note = null, changedBy = null }) => {
-    const connection = await pool.getConnection();
-
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
       await connection.beginTransaction();
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      // ✅ No USE statement needed
 
       const [orders] = await connection.query(
         `SELECT status FROM orders WHERE id=? FOR UPDATE`,
         [orderId]
       );
+
       if (!orders.length) {
         await connection.rollback();
         return { error: "Order not found." };
       }
 
       const fromStatus = orders[0].status;
+
       if (fromStatus === "cancelled" || fromStatus === "delivered") {
         await connection.rollback();
         return { error: `Cannot cancel order in status ${fromStatus}.` };
@@ -945,11 +925,9 @@ const checkoutModel = {
       );
 
       await connection.query(
-        `
-        INSERT INTO order_history
-          (order_id, action, from_status, to_status, note, changed_by)
-        VALUES (?, 'status', ?, 'cancelled', ?, ?)
-      `,
+        `INSERT INTO order_history
+         (order_id, action, from_status, to_status, note, changed_by)
+         VALUES (?, 'status', ?, 'cancelled', ?, ?)`,
         [orderId, fromStatus, note, changedBy]
       );
 
@@ -965,10 +943,9 @@ const checkoutModel = {
 
   /* List Orders */
   listOrders: async ({ userId, storeType, status, limit = 20, offset = 0 }) => {
-    const connection = await pool.getConnection();
-
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      // ✅ No USE statement needed
 
       const where = ["user_id = ?", "deleted_at IS NULL"];
       const params = [userId];
@@ -977,6 +954,7 @@ const checkoutModel = {
         where.push("store_type = ?");
         params.push(storeType);
       }
+
       if (status) {
         where.push("status = ?");
         params.push(status);
@@ -984,12 +962,12 @@ const checkoutModel = {
 
       const sql = `
         SELECT * FROM orders
-         WHERE ${where.join(" AND ")}
-         ORDER BY created_at DESC
-         LIMIT ? OFFSET ?
+        WHERE ${where.join(" AND ")}
+        ORDER BY created_at DESC
+        LIMIT ? OFFSET ?
       `;
-      params.push(Number(limit), Number(offset));
 
+      params.push(Number(limit), Number(offset));
       const [rows] = await connection.query(sql, params);
       return rows;
     } catch (err) {
@@ -1000,38 +978,39 @@ const checkoutModel = {
   },
 
   getCartById: async (cartId) => {
-    const connection = await pool.getConnection();
+    const connection = await cartPool.getConnection(); // ✅ Use cartPool for cart data
     try {
-      await connection.query(`USE ${process.env.CART_DB_NAME}`);
+      // ✅ No USE statement needed - cartPool connects to cart DB
 
       const [carts] = await connection.query(
         `SELECT * FROM carts WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
         [cartId]
       );
+
       if (!carts.length) return null;
 
       const cart = carts[0];
       const [items] = await connection.query(
         `SELECT
-           ci.id AS cart_item_id,
-           ci.cart_id,
-           ci.product_id,
-           ci.product_uuid,
-           ci.product_variant_id,
-           ci.quantity,
-           ci.created_at AS item_created_at,
-           ci.updated_at AS item_updated_at,
-           cp.id AS cart_product_id,
-           cp.image_url,
-           cp.product_name,
-           cp.category_name,
-           cp.sku,
-           cp.attribute_name,
-           cp.attribute_value,
-           cp.attribute_unit,
-           cp.price,
-           cp.created_at AS product_created_at,
-           cp.updated_at AS product_updated_at
+          ci.id AS cart_item_id,
+          ci.cart_id,
+          ci.product_id,
+          ci.product_uuid,
+          ci.product_variant_id,
+          ci.quantity,
+          ci.created_at AS item_created_at,
+          ci.updated_at AS item_updated_at,
+          cp.id AS cart_product_id,
+          cp.image_url,
+          cp.product_name,
+          cp.category_name,
+          cp.sku,
+          cp.attribute_name,
+          cp.attribute_value,
+          cp.attribute_unit,
+          cp.price,
+          cp.created_at AS product_created_at,
+          cp.updated_at AS product_updated_at
          FROM cart_items ci
          LEFT JOIN cart_products cp ON cp.cart_item_id = ci.id
          WHERE ci.cart_id = ?`,
@@ -1047,15 +1026,16 @@ const checkoutModel = {
   },
 
   getInvoiceById: async (invoiceId) => {
-    const connection = await pool.getConnection();
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
     try {
-      await connection.query(`USE ${process.env.DB_NAME}`);
+      // ✅ No USE statement needed
 
       // Fetch invoice
       const [rows] = await connection.query(
         `SELECT * FROM invoices WHERE id = ? AND cancelled_at IS NULL LIMIT 1`,
         [invoiceId]
       );
+
       return rows[0];
     } finally {
       connection.release();
@@ -1063,11 +1043,17 @@ const checkoutModel = {
   },
 
   async updateInvoicePDFPath(invoiceId, pdfPath) {
-    await pool.query(`UPDATE invoices SET pdf_path = ? WHERE id = ?`, [
-      pdfPath,
-      invoiceId,
-    ]);
-    return true;
+    const connection = await checkoutPool.getConnection(); // ✅ Use checkoutPool
+    try {
+      // ✅ No USE statement needed
+      await connection.query(`UPDATE invoices SET pdf_path = ? WHERE id = ?`, [
+        pdfPath,
+        invoiceId,
+      ]);
+      return true;
+    } finally {
+      connection.release();
+    }
   },
 };
 

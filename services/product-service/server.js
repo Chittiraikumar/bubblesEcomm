@@ -1,12 +1,10 @@
 const express = require("express");
 const cors = require("cors");
-const morgan = require("morgan");
-const rateLimit = require("express-rate-limit");
-
-// ✅ CRITICAL: Load environment variables FIRST before any imports
 require("dotenv").config({
   path: require("path").resolve(__dirname, "../../.env"),
 });
+const morgan = require("morgan");
+const rateLimit = require("express-rate-limit");
 
 // ✅ NOW import database config (it will use correct env vars)
 const prodPool = require("../../shared/database/prod-db-config");

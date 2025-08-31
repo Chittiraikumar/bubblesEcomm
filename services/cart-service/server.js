@@ -1,41 +1,86 @@
 const express = require("express");
-const dotenv = require("dotenv");
 const cors = require("cors");
-const pool = require("./database/db-config");
+
+require("dotenv").config({
+  path: require("path").resolve(__dirname, "../../.env"),
+});
+
+const { cartPool, prodPool } = require("./database/db-config");
 const errorHandler = require("../../shared/middlewares/errorHandler");
 const {
   formatResponse,
 } = require("../../shared/middlewares/responseFormatter");
 const cartRoutes = require("./routes/cartRoutes");
 
-dotenv.config({ path: require("path").resolve(__dirname, "./.env") });
-
 const app = express();
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors());
 
-// ✅ Improved Database Connection Check with Clearer Response
-pool.getConnection((err, connection) => {
-  if (err) {
-    console.error("❌ Database connection failed:", err.message);
+// ✅ SECURE: Test both database connections at startup (same as auth service)
+const testBothConnections = async () => {
+  try {
+    // Test Cart Database
+    const cartConnection = await cartPool.getConnection();
+    console.log("✅ Cart database connected successfully");
+    cartConnection.release();
+
+    // Test Product Database
+    const prodConnection = await prodPool.getConnection();
+    console.log("✅ Product database connected successfully");
+    prodConnection.release();
+
+    console.log("✅ All databases connected successfully!");
+  } catch (error) {
+    console.error("❌ Database connection failed:", error.message);
     process.exit(1);
-  } else {
-    console.log("✅ Database connected successfully");
-    connection.release();
   }
-});
+};
+
+testBothConnections();
 
 // ✅ Routes
 app.use("/api/cart", cartRoutes);
 
-// ✅ Health Check with Detailed Information
-app.get("/api/health", (req, res) => {
-  res.status(200).json(
-    formatResponse("success", "Cart Service is running!", {
+// ✅ Enhanced Health Check with Database Status (same as auth service)
+app.get("/api/health", async (req, res) => {
+  let cartDbStatus = "disconnected";
+  let prodDbStatus = "disconnected";
+
+  try {
+    // Check Cart DB
+    const cartConnection = await cartPool.getConnection();
+    cartDbStatus = "connected";
+    cartConnection.release();
+  } catch (error) {
+    console.error("❌ Cart DB health check failed:", error.message);
+  }
+
+  try {
+    // Check Product DB
+    const prodConnection = await prodPool.getConnection();
+    prodDbStatus = "connected";
+    prodConnection.release();
+  } catch (error) {
+    console.error("❌ Product DB health check failed:", error.message);
+  }
+
+  const overallStatus =
+    cartDbStatus === "connected" && prodDbStatus === "connected"
+      ? "healthy"
+      : "unhealthy";
+
+  res.status(overallStatus === "healthy" ? 200 : 503).json(
+    formatResponse("success", "Cart Service health check", {
       service: "Cart Service",
-      status: "online",
+      status: overallStatus,
       uptime: `${process.uptime().toFixed(2)} seconds`,
+      databases: {
+        cart: cartDbStatus,
+        product: prodDbStatus,
+      },
+      timestamp: new Date().toISOString(),
     })
   );
 });
@@ -80,6 +125,13 @@ app.use((err, req, res, next) => {
     return res
       .status(403)
       .json(formatResponse("error", "Invalid token or unauthorized request"));
+  }
+
+  // 🔹 Database Connection Errors (same as auth service)
+  if (err.code && err.code.startsWith("ER_")) {
+    return res
+      .status(503)
+      .json(formatResponse("error", "Database service unavailable"));
   }
 
   // 🔹 Generic Error (Fallback)

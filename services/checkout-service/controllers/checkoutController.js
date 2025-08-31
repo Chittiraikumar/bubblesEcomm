@@ -5,7 +5,8 @@ const {
 const path = require("path");
 const { generateInvoicePDFFile } = require("../services/pdfService");
 
-const pool = require("../database/db-config");
+// ✅ FIXED: Import using destructuring to get checkoutPool
+const { checkoutPool } = require("../database/db-config");
 
 /* Extract minimal shipping/billing snapshot from request body */
 function normalizeAddress(bodyAddr) {
@@ -28,12 +29,11 @@ function normalizeAddress(bodyAddr) {
   };
 }
 
-// ➕ Add this utility function for checking existing addresses
+// ✅ FIXED: Remove dynamic database switching
 async function findMatchingCustomerAddress({ userId, addr }) {
-  const connection = await pool.getConnection();
-
+  const connection = await checkoutPool.getConnection(); // ✅ Now checkoutPool is defined
   try {
-    await connection.query(`USE ${process.env.DB_NAME}`);
+    // ✅ No USE statement needed - checkoutPool connects to checkout DB
     const [rows] = await connection.query(
       `SELECT id FROM order_addresses
        WHERE user_id = ? AND contact_name = ? AND phone = ? AND addr_line1 = ? AND postal_code = ? LIMIT 1`,
@@ -132,7 +132,6 @@ const checkoutController = {
       }
 
       // ✅ Mark cart as used (soft delete)
-
       return res
         .status(201)
         .json(formatResponse("success", "Order created successfully", created));
@@ -183,7 +182,6 @@ const checkoutController = {
         if (invoice) {
           // 🔑 Fetch full order details (with items, addresses, store)
           const fullOrder = await orderModel.getOrderById(orderId);
-
           // enrich with invoice info
           fullOrder.invoice_id = invoice.id;
           fullOrder.invoice_number = invoice.invoice_number;
@@ -195,7 +193,6 @@ const checkoutController = {
           );
 
           await generateInvoicePDFFile(fullOrder, filePath);
-
           await orderModel.updateInvoicePDFPath(
             invoice.id,
             `storage/invoices/${invoice.id}.pdf`
@@ -303,12 +300,18 @@ const checkoutController = {
       const { orderId } = req.params;
       const { items, carrierCode, trackingNumber } = req.body;
 
-      // Mock implementation for now
+      // Format shipment data
+      const shipmentData = {
+        items: items || [],
+        carrier: carrierCode,
+        tracking_number: trackingNumber,
+        notes: req.body.notes || null,
+      };
+
       const result = await orderModel.createShipment({
         orderId,
-        carrier: carrierCode,
-        trackingNumber,
-        notes: req.body.notes || null,
+        userId: req.user?.id,
+        shipmentData,
       });
 
       if (result.error) {

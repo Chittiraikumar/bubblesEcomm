@@ -131,12 +131,7 @@ const cartController = {
     try {
       const userId = req.user.id;
       const storeType = req.body.store_type; // default to online
-      console.log(
-        "Adding item to cart for user:",
-        userId,
-        "storeType:",
-        storeType
-      );
+
       const {
         productId,
         productUUID,
@@ -353,7 +348,6 @@ const cartController = {
         attributeUnit: item.attribute_unit,
         price: item.price,
       }));
-      console.log("Fetched products:", cart);
       res
         .status(200)
         .json(formatResponse("success", "Cart products fetched", products));
