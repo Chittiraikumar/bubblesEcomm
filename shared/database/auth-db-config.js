@@ -11,9 +11,9 @@ const authPool = mysql.createPool({
   password: process.env.DB_PASS,
   database: process.env.AUTH_DB_NAME, // Fixed to Auth DB
   waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  connectTimeout: 10000,
+  connectionLimit: parseInt(process.env.DB_CONNECTION_LIMIT) || 10,
+  queueLimit: parseInt(process.env.DB_QUEUE_LIMIT) || 0,
+  connectTimeout: parseInt(process.env.DB_CONNECT_TIMEOUT) || 10000,
 });
 
 // ✅ STEP 2: Set up error handler AFTER pool is created

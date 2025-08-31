@@ -1,6 +1,5 @@
 const pool = require("../database/db-config");
 const { v4: uuidv4 } = require("uuid");
-const { createInvoiceFromOrder } = require("./checkoutModel");
 
 const CURRENCY = process.env.CURRENCY_CODE || "INR";
 

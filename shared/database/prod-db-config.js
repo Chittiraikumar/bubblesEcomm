@@ -5,9 +5,9 @@ const dotenv = require("dotenv");
 dotenv.config({ path: require("path").resolve(__dirname, "../../.env") });
 
 const prodPool = mysql.createPool({
-  host: process.env.DB_HOST || "localhost",
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASS || "",
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASS,
   database: process.env.PRODUCT_DB_NAME,
   waitForConnections: true,
   connectionLimit: parseInt(process.env.DB_CONNECTION_LIMIT) || 10,
