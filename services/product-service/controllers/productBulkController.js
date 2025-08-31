@@ -242,9 +242,11 @@ const productBulkController = {
           }
 
           // ✅ Handle Vendor ID
-          let vendorId = 1; // Default vendor ID
+          let vendorId; // Default vendor ID
           if (row["VendorID"] && !isNaN(parseInt(row["VendorID"]))) {
             vendorId = parseInt(row["VendorID"]);
+          } else {
+            vendorId = req.user?.vendorId || req.user?.vendor_id || 1; // Fallback to user vendor ID or default to 1
           }
 
           // ✅ Prepare Product Data
@@ -257,8 +259,8 @@ const productBulkController = {
               : generateSlug(productName);
 
           // ✅ Ensure slug is unique by appending timestamp if needed
-          slug = `${slug}-${Date.now()}`.substring(0, 100);
-
+          // slug = `${slug}-${Date.now()}`.substring(0, 100);
+          slug = `${slug}-${Math.random().toString(36).substring(2, 7)}`;
           // ✅ Handle description (max 200 characters)
           let description = "";
           if (row["Description"]) {
@@ -267,12 +269,14 @@ const productBulkController = {
 
           // ✅ Handle product status
           const validStatuses = ["published", "draft", "archived"];
-          let status = "draft"; // Default status
+          let status; // Default status
           if (row["Product Status"]) {
             const providedStatus = row["Product Status"].toLowerCase().trim();
-            if (validStatuses.includes(providedStatus)) {
-              status = providedStatus;
-            }
+            status = validStatuses.includes(providedStatus)
+              ? providedStatus
+              : "draft";
+          } else {
+            status = "draft"; // Default to draft if not provided
           }
 
           // ✅ Create Product
