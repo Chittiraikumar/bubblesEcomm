@@ -24,16 +24,19 @@ const categoryModel = {
   /**
    * ✅ UPDATED: Create Category - Fixed signature to match productBulkController expectations
    */
-  createCategory: async (data) => {
+  createCategory: async (data, storeId) => {
     try {
       const [result] = await pool.query(
         `INSERT INTO categories (store_id, name, parent_id, slug, description, image, status)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
-          data.store_id, // ✅ Now expects store_id from data object
+          storeId, // ✅ Uses storeId parameter
           data.name,
           data.parent_id || null,
-          data.slug || data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          data.slug ||
+            (data.name
+              ? data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+              : ""),
           data.description || "",
           data.image || "",
           data.status || "active",

@@ -18,7 +18,6 @@ const categoryController = {
     try {
       const data = req.body;
       const { storeId } = req.user;
-
       // Validation
       if (!data.name || !data.name.trim()) {
         return res
