@@ -1,7 +1,6 @@
 const express = require("express");
 const router = express.Router();
-const multer = require("multer");
-const upload = multer({ dest: "uploads/" });
+const upload = require("../../shared/utils/upload");
 
 const categoryController = require("../controllers/categoryController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
@@ -9,11 +8,19 @@ const {
   verifyPermission,
 } = require("../../../shared/middlewares/verifyPermission");
 
+// Middleware to set upload folder for categories
+const setCategoryUploadFolder = (req, res, next) => {
+  req.headers["x-upload-folder"] = "categories";
+  next();
+};
+
 // ✅ CRUD routes for Categories
 router.post(
   "/",
   verifyToken,
   verifyPermission("products", "create"),
+  setCategoryUploadFolder,
+  upload.single("image"),
   categoryController.createCategory
 );
 router.get("/", verifyToken, categoryController.getAllCategories);
@@ -22,6 +29,8 @@ router.put(
   "/:id",
   verifyToken,
   verifyPermission("products", "edit"),
+  setCategoryUploadFolder,
+  upload.single("image"),
   categoryController.updateCategory
 );
 router.delete(

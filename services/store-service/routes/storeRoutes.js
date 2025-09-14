@@ -14,6 +14,13 @@ const {
 const rateLimit = require("express-rate-limit");
 
 const router = express.Router();
+const upload = require("../../../shared/utils/upload");
+
+// Middleware to set upload folder for stores
+const setStoreUploadFolder = (req, res, next) => {
+  req.headers["x-upload-folder"] = "stores";
+  next();
+};
 
 // Rate limiters
 const createStoreLimiter = rateLimit({
@@ -61,6 +68,8 @@ router.get(
 router.post(
   "/create",
   createStoreLimiter,
+  setStoreUploadFolder,
+  upload.single("logo"),
   //verifyToken,
   //verifyPermission("stores", "create"),
   createStore
@@ -70,6 +79,8 @@ router.put(
   "/:id",
   verifyToken,
   verifyPermission("stores", "edit"),
+  setStoreUploadFolder,
+  upload.single("logo"),
   updateStore
 );
 

@@ -16,6 +16,7 @@ CREATE TABLE users (
     phone VARCHAR(20) UNIQUE NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
+    image VARCHAR(500) NULL,
     user_code VARCHAR(255) UNIQUE NOT NULL, -- Added User Code (prefix + padded ID + suffix)
     is_deleted BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -88,11 +89,17 @@ CREATE TABLE stores (
     address TEXT,
     store_prefix VARCHAR(4) NOT NULL,
     store_suffix VARCHAR(4),
+    logo VARCHAR(500) NULL,
     is_deleted BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
+
+ALTER TABLE stores
+  ADD UNIQUE KEY uniq_store_email (email),
+  ADD UNIQUE KEY uniq_store_phone (phone),
+  ADD UNIQUE KEY uniq_store_domain (domain_name);
 
 -- ========================================
 -- Create Database & Switch Context
@@ -219,13 +226,15 @@ CREATE TABLE product_attributes (
 CREATE TABLE product_media (
   id INT AUTO_INCREMENT PRIMARY KEY,
   product_id INT NOT NULL,
+  variant_id INT NULL,
   url VARCHAR(500) NOT NULL,
   type ENUM('image', 'video') DEFAULT 'image',
   is_primary BOOLEAN DEFAULT FALSE,
   status ENUM('active', 'deleted') DEFAULT 'active',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (product_id) REFERENCES products(id)
+  FOREIGN KEY (product_id) REFERENCES products(id),
+  FOREIGN KEY (variant_id) REFERENCES product_variants(id)
 );
 
 -- ========================================

@@ -21,6 +21,11 @@ const storeController = {
       store_suffix,
     } = req.body;
 
+    const uploadFolder = req.headers["x-upload-folder"] || "general";
+    const logo = req.file
+      ? `uploads/${uploadFolder}/${req.file.filename}`
+      : null;
+
     // Enhanced input validation
     const missingFields = {};
     const validationErrors = {};
@@ -77,6 +82,7 @@ const storeController = {
         address: address?.trim() || null,
         store_prefix: store_prefix.trim().toUpperCase(),
         store_suffix: store_suffix?.trim()?.toUpperCase() || null,
+        logo,
       });
 
       return res
@@ -220,6 +226,11 @@ const storeController = {
   updateStore: async (req, res) => {
     const storeId = req.params.id;
     const updateData = { ...req.body };
+
+    const uploadFolder = req.headers["x-upload-folder"] || "general";
+    if (req.file) {
+      updateData.logo = `uploads/${uploadFolder}/${req.file.filename}`;
+    }
 
     // Validate ID format
     if (!storeId || isNaN(parseInt(storeId))) {

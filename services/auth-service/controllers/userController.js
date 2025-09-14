@@ -32,33 +32,6 @@ const userController = {
     }
   },
 
-  /** ✅ Get All Active (Non-deleted) Employees for Current Store */
-  getempByStore: async (req, res) => {
-    try {
-      const storeId = req.user?.storeId;
-
-      // Validate store ID
-      if (!storeId) {
-        return res
-          .status(400)
-          .json(formatResponse("error", "Store ID is missing in the token"));
-      }
-
-      // Fetch users from model
-      const users = await userModel.getempByStore(storeId);
-
-      // Send success response
-      return res
-        .status(200)
-        .json(
-          formatResponse("success", "Employee fetched successfully", users)
-        );
-    } catch (error) {
-      console.error("❌ UserController.getempByStore Error:", error);
-      return res.status(500).json(handleDatabaseError(error));
-    }
-  },
-
   /** ✅ Get User Info */
   getUser: async (req, res) => {
     try {

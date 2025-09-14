@@ -623,28 +623,6 @@ const getUsersByStore = async (storeId) => {
   }
 };
 
-/** ✅ Get Employees by Store - SECURE VERSION */
-const getempByStore = async (storeId) => {
-  const authConnection = await authPool.getConnection();
-  try {
-    const [users] = await authConnection.query(
-      `SELECT u.id, u.uuid, u.name, u.email, u.phone, r.name AS role
-       FROM users u
-       JOIN user_roles ur ON u.id = ur.user_id
-       JOIN roles r ON ur.role_id = r.id
-       JOIN user_stores us ON u.id = us.user_id
-       WHERE us.store_id = ? AND u.is_deleted = FALSE AND ur.role_id != 5`,
-      [storeId]
-    );
-    return users;
-  } catch (error) {
-    console.error("❌ UserModel.getempByStore Error:", error);
-    throw error;
-  } finally {
-    authConnection.release();
-  }
-};
-
 /** ✅ Get Soft Deleted Users by Store - SECURE VERSION */
 const getSoftDeletedUsersByStore = async (storeId) => {
   const authConnection = await authPool.getConnection();
@@ -710,6 +688,5 @@ module.exports = {
   restoreUserById,
   getSoftDeletedUsersByStore,
   getUsersByStore,
-  getempByStore,
   userStoreAssignment,
 };

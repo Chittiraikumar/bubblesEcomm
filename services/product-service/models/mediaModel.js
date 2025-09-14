@@ -10,10 +10,11 @@ const mediaModel = {
 
       // ✅ Use execute() for prepared statements (SQL injection protection)
       const [result] = await dbConnection.execute(
-        `INSERT INTO product_media (product_id, url, type, is_primary, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'active', NOW(), NOW())`,
+        `INSERT INTO product_media (product_id, variant_id, url, type, is_primary, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'active', NOW(), NOW())`,
         [
           data.product_id,
+          data.variant_id || null,
           data.url,
           data.type || "image",
           data.is_primary || false,
@@ -36,9 +37,9 @@ const mediaModel = {
   getMediaById: async (id) => {
     try {
       const [rows] = await pool.execute(
-        `SELECT id, product_id, url, type, is_primary, status, created_at, updated_at
-         FROM product_media 
-         WHERE id = ? AND status != 'deleted' 
+        `SELECT id, product_id, variant_id, url, type, is_primary, status, created_at, updated_at
+         FROM product_media
+         WHERE id = ? AND status != 'deleted'
          LIMIT 1`,
         [id]
       );
@@ -55,8 +56,8 @@ const mediaModel = {
   getMediaByProductId: async (productId, limit = 50) => {
     try {
       const [rows] = await pool.execute(
-        `SELECT id, product_id, url, type, is_primary, status, created_at, updated_at
-         FROM product_media 
+        `SELECT id, product_id, variant_id, url, type, is_primary, status, created_at, updated_at
+         FROM product_media
          WHERE product_id = ? AND status != 'deleted'
          ORDER BY is_primary DESC, created_at ASC
          LIMIT ?`,
@@ -72,15 +73,24 @@ const mediaModel = {
   /**
    * ✅ Get Media by URL (for duplicate checking)
    */
-  getMediaByURL: async (productId, mediaUrl) => {
+  getMediaByURL: async (scopeId, mediaUrl, scopeType = "product") => {
     try {
-      const [rows] = await pool.execute(
-        `SELECT id, product_id, url, type, is_primary, status
-         FROM product_media 
-         WHERE product_id = ? AND url = ? AND status != 'deleted'
-         LIMIT 1`,
-        [productId, mediaUrl]
-      );
+      let query;
+      let params;
+      if (scopeType === "variant") {
+        query = `SELECT id, product_id, variant_id, url, type, is_primary, status
+                 FROM product_media
+                 WHERE variant_id = ? AND url = ? AND status != 'deleted'
+                 LIMIT 1`;
+        params = [scopeId, mediaUrl];
+      } else {
+        query = `SELECT id, product_id, variant_id, url, type, is_primary, status
+                 FROM product_media
+                 WHERE product_id = ? AND url = ? AND status != 'deleted'
+                 LIMIT 1`;
+        params = [scopeId, mediaUrl];
+      }
+      const [rows] = await pool.execute(query, params);
       return rows[0] || null;
     } catch (error) {
       console.error("❌ Error fetching media by URL:", error);
@@ -98,7 +108,7 @@ const mediaModel = {
 
       // ✅ Check if media exists
       const [existingMedia] = await connection.execute(
-        `SELECT id, product_id FROM product_media WHERE id = ? AND status != 'deleted'`,
+        `SELECT id, product_id, variant_id FROM product_media WHERE id = ? AND status != 'deleted'`,
         [id]
       );
 
@@ -118,13 +128,27 @@ const mediaModel = {
         fields.push("type = ?");
         values.push(data.type);
       }
+      if (data.variant_id !== undefined) {
+        fields.push("variant_id = ?");
+        values.push(data.variant_id);
+      }
       if (data.is_primary !== undefined) {
-        // ✅ If setting as primary, unset other primary media for this product
+        // ✅ If setting as primary, unset other primary media for the scope
+        const scopeId =
+          existingMedia[0].variant_id || existingMedia[0].product_id;
+        const scopeType = existingMedia[0].variant_id ? "variant" : "product";
         if (data.is_primary) {
-          await connection.execute(
-            `UPDATE product_media SET is_primary = false WHERE product_id = ? AND id != ?`,
-            [existingMedia[0].product_id, id]
-          );
+          if (scopeType === "variant") {
+            await connection.execute(
+              `UPDATE product_media SET is_primary = false WHERE variant_id = ? AND id != ?`,
+              [scopeId, id]
+            );
+          } else {
+            await connection.execute(
+              `UPDATE product_media SET is_primary = false WHERE product_id = ? AND id != ?`,
+              [scopeId, id]
+            );
+          }
         }
         fields.push("is_primary = ?");
         values.push(data.is_primary);
@@ -240,23 +264,30 @@ const mediaModel = {
   /**
    * ✅ Set Primary Media (ensures only one primary per product)
    */
-  setPrimaryMedia: async (mediaId, productId) => {
+  setPrimaryMedia: async (mediaId, scopeId, scopeType = "product") => {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
 
-      // ✅ Unset all primary media for this product
-      await connection.execute(
-        `UPDATE product_media SET is_primary = false WHERE product_id = ?`,
-        [productId]
-      );
+      // ✅ Unset all primary media for the scope
+      let unsetQuery;
+      if (scopeType === "variant") {
+        unsetQuery = `UPDATE product_media SET is_primary = false WHERE variant_id = ?`;
+      } else {
+        unsetQuery = `UPDATE product_media SET is_primary = false WHERE product_id = ?`;
+      }
+      await connection.execute(unsetQuery, [scopeId]);
 
       // ✅ Set the specified media as primary
-      const [result] = await connection.execute(
-        `UPDATE product_media SET is_primary = true, updated_at = NOW() 
-         WHERE id = ? AND product_id = ? AND status != 'deleted'`,
-        [mediaId, productId]
-      );
+      let setQuery;
+      if (scopeType === "variant") {
+        setQuery = `UPDATE product_media SET is_primary = true, updated_at = NOW()
+         WHERE id = ? AND variant_id = ? AND status != 'deleted'`;
+      } else {
+        setQuery = `UPDATE product_media SET is_primary = true, updated_at = NOW()
+         WHERE id = ? AND product_id = ? AND status != 'deleted'`;
+      }
+      const [result] = await connection.execute(setQuery, [mediaId, scopeId]);
 
       await connection.commit();
       return result.affectedRows > 0;

@@ -14,6 +14,7 @@ const storeModel = {
       address,
       store_prefix,
       store_suffix,
+      logo,
     } = storeData;
 
     const connection = await storePool.getConnection();
@@ -47,8 +48,8 @@ const storeModel = {
       const [result] = await connection.query(
         `INSERT INTO stores (
            uuid, store_name, email, phone, domain_name,
-           location, address, store_prefix, store_suffix
-         ) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?)`,
+           location, address, store_prefix, store_suffix, logo
+         ) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           store_name,
           email,
@@ -58,6 +59,7 @@ const storeModel = {
           address || null,
           store_prefix,
           store_suffix || null,
+          logo || null,
         ]
       );
 
@@ -76,6 +78,7 @@ const storeModel = {
           address,
           store_prefix,
           store_suffix,
+          logo,
         },
       };
     } catch (error) {
@@ -94,10 +97,10 @@ const storeModel = {
 
     try {
       const [stores] = await connection.query(
-        `SELECT id, uuid, store_name, email, phone, domain_name, 
-                store_prefix, store_suffix, location, address,
+        `SELECT id, uuid, store_name, email, phone, domain_name,
+                store_prefix, store_suffix, location, address, logo,
                 created_at, updated_at
-         FROM stores 
+         FROM stores
          WHERE id = ? AND is_deleted = FALSE`,
         [storeId]
       );
@@ -117,9 +120,9 @@ const storeModel = {
     try {
       const [stores] = await connection.query(
         `SELECT id, uuid, store_name, email, phone, domain_name,
-                store_prefix, store_suffix, location, address,
+                store_prefix, store_suffix, location, address, logo,
                 created_at, updated_at
-         FROM stores 
+         FROM stores
          WHERE LOWER(domain_name) = LOWER(?) AND is_deleted = FALSE`,
         [domain]
       );
@@ -182,10 +185,10 @@ const storeModel = {
 
     try {
       let query = `
-        SELECT id, uuid, store_name, email, phone, domain_name, 
-               location, store_prefix, store_suffix,
+        SELECT id, uuid, store_name, email, phone, domain_name,
+               location, store_prefix, store_suffix, logo,
                created_at, updated_at
-        FROM stores 
+        FROM stores
         WHERE is_deleted = FALSE
       `;
       let countQuery = `SELECT COUNT(*) as total FROM stores WHERE is_deleted = FALSE`;
