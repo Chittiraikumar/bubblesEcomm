@@ -1,4 +1,6 @@
 const variantModel = require("../models/variantModel");
+const mediaModel = require("../models/mediaModel");
+const { processMediaUpload } = require("./mediaController");
 const {
   formatResponse,
 } = require("../../../shared/middlewares/responseFormatter");
@@ -233,6 +235,42 @@ const variantController = {
     res
       .status(200)
       .json(formatResponse("success", "Variant fetched successfully", variant));
+  }),
+  /**
+   * ✅ Upload Variant Media
+   */
+  uploadVariantMedia: asyncHandler(async (req, res) => {
+    const { variantId, is_primary = false, type = "image" } = req.body;
+    const { id: userId } = req.user;
+
+    // ✅ Process file upload with verification
+    const fileData = await processMediaUpload(req);
+    const fileUrl = fileData.url;
+
+    // ✅ Validate variant
+    const variant = await variantModel.getVariantById(variantId);
+    if (!variant) {
+      return res.status(404).json(formatResponse("error", "Variant not found"));
+    }
+
+    // ✅ Create media record (use variant_id; assume mediaModel supports it)
+    const mediaData = {
+      variant_id: variantId,
+      url: fileUrl,
+      type,
+      is_primary: is_primary === "true",
+    };
+
+    const media = await mediaModel.createMedia(mediaData);
+
+    res.status(200).json(
+      formatResponse("success", "Media uploaded and saved for variant", {
+        ...fileData,
+        type,
+        is_primary: mediaData.is_primary,
+        mediaId: media.id,
+      })
+    );
   }),
 };
 

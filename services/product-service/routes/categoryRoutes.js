@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
-const upload = require("../../shared/utils/upload");
+const upload = require("../../../shared/utils/upload");
+const sharedUpload = require("../../../shared/utils/upload");
 
 const categoryController = require("../controllers/categoryController");
 const { verifyToken } = require("../../../shared/middlewares/authMiddleware");
@@ -8,9 +9,31 @@ const {
   verifyPermission,
 } = require("../../../shared/middlewares/verifyPermission");
 
-// Middleware to set upload folder for categories
+// Enhanced Middleware to set upload folder for categories with path resolution and logging
 const setCategoryUploadFolder = (req, res, next) => {
-  req.headers["x-upload-folder"] = "categories";
+  const folder = "categories";
+  req.headers["x-upload-folder"] = folder;
+  req.uploadFolder = folder;
+
+  // Resolve absolute path using process.cwd() for consistency
+  const uploadPath = path.join(process.cwd(), "uploads", folder);
+  req.uploadPath = uploadPath;
+
+  console.log(`📁 Category upload path set to: ${uploadPath}`);
+
+  // Ensure directory exists before proceeding
+  try {
+    if (!fs.existsSync(uploadPath)) {
+      fs.mkdirSync(uploadPath, { recursive: true });
+      console.log(`📁 Created categories upload directory: ${uploadPath}`);
+    }
+  } catch (error) {
+    console.error(
+      `❌ Failed to create/verify categories directory: ${error.message}`
+    );
+    return next(error);
+  }
+
   next();
 };
 
@@ -58,6 +81,15 @@ router.post(
   verifyPermission("products", "import"),
   upload.single("file"),
   categoryController.importCategories
+);
+
+router.post(
+  "/upload-media",
+  verifyToken,
+  verifyPermission("products", "edit"),
+  setCategoryUploadFolder,
+  sharedUpload.single("file"),
+  categoryController.uploadCategoryMedia
 );
 
 module.exports = router;

@@ -70,7 +70,8 @@ app.use("/api/history", historyRoutes);
 app.use("/api/reviews", reviewRoutes);
 
 // ✅ Static file serving
-app.use("/uploads", express.static("uploads"));
+const path = require("path");
+app.use("/uploads", express.static(path.join(__dirname, "../../uploads")));
 
 // ✅ Enhanced Health Check Route
 app.get("/api/health", async (req, res) => {

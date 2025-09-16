@@ -1,6 +1,8 @@
 const fs = require("fs");
 const path = require("path");
 const categoryModel = require("../models/categoryModel");
+const mediaModel = require("../models/mediaModel");
+const { processMediaUpload } = require("./mediaController");
 const { jsonToCSV, parseCSV } = require("../utils/fileUtils");
 const {
   formatResponse,
@@ -17,6 +19,9 @@ const categoryController = {
   createCategory: async (req, res) => {
     try {
       const data = req.body;
+      if (req.file) {
+        data.image = req.file.filename;
+      }
       const { storeId } = req.user;
       // Validation
       if (!data.name || !data.name.trim()) {
@@ -201,6 +206,9 @@ const categoryController = {
     try {
       const { id } = req.params;
       const data = req.body;
+      if (req.file) {
+        data.image = req.file.filename;
+      }
       const { storeId } = req.user;
 
       // Validate ID
@@ -678,6 +686,53 @@ const categoryController = {
       console.error("❌ Get Category Stats Error:", error);
       res.status(500).json(
         formatResponse("error", "Failed to fetch category statistics", null, {
+          details: error.message,
+        })
+      );
+    }
+  },
+  /**
+   * ✅ Upload Category Media (similar to product)
+   */
+  uploadCategoryMedia: async (req, res) => {
+    try {
+      const { categoryId, is_primary = false, type = "image" } = req.body;
+      const { id: userId } = req.user;
+
+      // ✅ Process file upload with verification
+      const fileData = await processMediaUpload(req);
+      const fileUrl = fileData.url;
+
+      // ✅ Validate category
+      const category = await categoryModel.getCategoryById(categoryId);
+      if (!category) {
+        return res
+          .status(404)
+          .json(formatResponse("error", "Category not found"));
+      }
+
+      // ✅ Create media record (use category_id; assume mediaModel supports it)
+      const mediaData = {
+        category_id: categoryId,
+        url: fileUrl,
+        type,
+        is_primary: is_primary === "true",
+      };
+
+      const media = await mediaModel.createMedia(mediaData);
+
+      res.status(200).json(
+        formatResponse("success", "Media uploaded and saved for category", {
+          ...fileData,
+          type,
+          is_primary: mediaData.is_primary,
+          mediaId: media.id,
+        })
+      );
+    } catch (error) {
+      console.error("❌ Upload Category Media Error:", error);
+      res.status(500).json(
+        formatResponse("error", "Failed to upload category media", null, {
           details: error.message,
         })
       );

@@ -4,6 +4,8 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 
+const sharedUpload = require("../../../shared/utils/upload");
+
 // ✅ Controllers
 const productController = require("../controllers/productController");
 const productBulkController = require("../controllers/productBulkController");
@@ -70,6 +72,34 @@ const upload = multer({
   fileFilter,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
 });
+
+// Enhanced Middleware to set upload folder for products with path resolution and logging
+const setProductUploadFolder = (req, res, next) => {
+  const folder = "products";
+  req.headers["x-upload-folder"] = folder;
+  req.uploadFolder = folder;
+
+  // Resolve absolute path using process.cwd() for consistency
+  const uploadPath = path.join(process.cwd(), "uploads", folder);
+  req.uploadPath = uploadPath;
+
+  console.log(`📁 Product upload path set to: ${uploadPath}`);
+
+  // Ensure directory exists before proceeding
+  try {
+    if (!fs.existsSync(uploadPath)) {
+      fs.mkdirSync(uploadPath, { recursive: true });
+      console.log(`📁 Created products upload directory: ${uploadPath}`);
+    }
+  } catch (error) {
+    console.error(
+      `❌ Failed to create/verify products directory: ${error.message}`
+    );
+    return next(error);
+  }
+
+  next();
+};
 
 /* ================================
 BULK OPERATIONS (CSV Import/Export)
@@ -197,6 +227,15 @@ router.delete(
   verifyToken,
   verifyPermission("products", "delete"),
   productController.deleteProduct
+);
+
+// ✅ Media upload for a product (single file)
+router.post(
+  "/upload-media",
+  verifyToken, // optional if your project requires auth
+  setProductUploadFolder,
+  sharedUpload.single("file"),
+  productController.uploadProductMedia
 );
 
 /* ================================

@@ -16,8 +16,8 @@ const historyModel = {
 
       // ✅ Use execute() for prepared statements (SQL injection protection)
       const [result] = await dbConnection.execute(
-        `INSERT INTO product_history (product_id, action, changed_by, changes, version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
+        `INSERT INTO product_history (product_id, action, changed_by, changes, version, created_at)
+         VALUES (?, ?, ?, ?, ?, NOW())`,
         [
           data.product_id,
           data.action,

@@ -1,3 +1,0 @@
-Category Name,VendorID,Product Name,Slug,Description,Product Status,sku,weight,price,attribute_name,attribute_value,unit,Image URL,store_type,stock_in,stock_out,transaction_type
-Electronics,1,Wireless Mouse,wireless-mouse,High-quality wireless mouse with ergonomic design,published,WM-001,0.2,29.99,Color,Black,piece,https://example.com/images/wireless-mouse.jpg,online,100,0,restock
-Accessories,2,Phone Case,phone-case,Durable phone case for smartphones,published,PC-002,0.1,15.99,Material,Silicone,piece,https://example.com/images/phone-case.jpg,offline,50,5,restock

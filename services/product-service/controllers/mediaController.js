@@ -77,15 +77,36 @@ const mediaController = {
       throw new Error("No file uploaded");
     }
 
-    const folder = req.headers["x-upload-folder"] || "general";
-    const fileUrl = `${req.protocol}://${req.get("host")}/uploads/${folder}/${
-      req.file.filename
-    }`;
+    const folder =
+      req.headers["x-upload-folder"] || req.uploadFolder || "general";
+    const filename = req.file.filename;
+    const fullFilePath = path.join(process.cwd(), "uploads", folder, filename);
+
+    // ✅ Verify file was actually saved to disk
+    if (!fs.existsSync(fullFilePath)) {
+      console.error(
+        `❌ File verification failed: Expected file at ${fullFilePath} does not exist`
+      );
+      // Clean up if req.file.path exists but is invalid
+      if (req.file.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      throw new Error(`File save verification failed for: ${filename}`);
+    }
+
+    console.log(
+      `✅ File verified successfully: ${filename} at ${fullFilePath} (size: ${req.file.size} bytes)`
+    );
+
+    const fileUrl = `${req.protocol}://${req.get(
+      "host"
+    )}/uploads/${folder}/${filename}`;
 
     return {
       url: fileUrl,
-      filename: req.file.filename,
+      filename,
       folder,
+      path: fullFilePath,
       size: req.file.size,
       mimetype: req.file.mimetype,
     };

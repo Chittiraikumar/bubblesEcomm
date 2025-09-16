@@ -5,14 +5,36 @@ const fs = require("fs");
 // Multer disk storage – reads folder name from the custom header
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Read header (fallback to “general” if header missing)
+    // Read header (fallback to "general" if header missing)
     const folder = req.headers["x-upload-folder"] || "general";
 
-    // Absolute path: <project-root>/uploads/<folder>
-    const uploadPath = path.join(__dirname, "../../..", "uploads", folder);
+    // Use process.cwd() for project root to ensure correct absolute path
+    const uploadPath = path.join(process.cwd(), "uploads", folder);
 
     // Ensure that folder exists
-    fs.mkdirSync(uploadPath, { recursive: true });
+    try {
+      if (!fs.existsSync(uploadPath)) {
+        fs.mkdirSync(uploadPath, { recursive: true });
+      }
+      console.log(`📁 Verified upload directory: ${uploadPath}`);
+    } catch (mkdirError) {
+      console.error(
+        `❌ Failed to create/verify upload directory ${uploadPath}:`,
+        mkdirError.message
+      );
+      // Fallback to general if category-specific fails
+      if (folder !== "general") {
+        const fallbackPath = path.join(process.cwd(), "uploads", "general");
+        if (!fs.existsSync(fallbackPath)) {
+          fs.mkdirSync(fallbackPath, { recursive: true });
+        }
+        console.log(`📁 Fallback to general directory: ${fallbackPath}`);
+        cb(null, fallbackPath);
+        return;
+      }
+      cb(mkdirError);
+      return;
+    }
 
     cb(null, uploadPath);
   },
@@ -20,7 +42,15 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
     const ext = path.extname(file.originalname);
-    cb(null, `file-${uniqueSuffix}${ext}`);
+    const filename = `file-${uniqueSuffix}${ext}`;
+
+    // Log the full file path for debugging and verification
+    const folder = req.headers["x-upload-folder"] || "general";
+    const uploadPath = path.join(process.cwd(), "uploads", folder);
+    const fullFilePath = path.join(uploadPath, filename);
+    console.log(`📄 Saving file: ${filename} to full path: ${fullFilePath}`);
+
+    cb(null, filename);
   },
 });
 
