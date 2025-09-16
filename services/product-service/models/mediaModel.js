@@ -8,18 +8,61 @@ const mediaModel = {
     try {
       const dbConnection = connection || pool;
 
-      // ✅ Use execute() for prepared statements (SQL injection protection)
-      const [result] = await dbConnection.execute(
-        `INSERT INTO product_media (product_id, variant_id, url, type, is_primary, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'active', NOW(), NOW())`,
-        [
-          data.product_id,
-          data.variant_id || null,
-          data.url,
-          data.type || "image",
-          data.is_primary || false,
-        ]
-      );
+      // ✅ Determine which ID is provided (product, variant, or category)
+      const { product_id, variant_id, category_id, url, type, is_primary } =
+        data;
+
+      // Validate at least one ID and URL
+      if (!url || (!product_id && !variant_id && !category_id)) {
+        throw new Error(
+          "URL and at least one entity ID (product/variant/category) are required"
+        );
+      }
+
+      // Build dynamic fields and values
+      const fields = [
+        "url",
+        "type",
+        "is_primary",
+        "status",
+        "created_at",
+        "updated_at",
+      ];
+      const values = [
+        url,
+        type || "image",
+        is_primary || false,
+        "active",
+        "NOW()",
+        "NOW()",
+      ];
+      const placeholders = ["?", "?", "?", "'active'", "NOW()", "NOW()"];
+
+      const params = [url, type || "image", is_primary || false];
+
+      if (product_id !== undefined) {
+        fields.unshift("product_id");
+        placeholders.unshift("?");
+        params.unshift(product_id || null);
+      }
+
+      if (variant_id !== undefined) {
+        fields.push("variant_id");
+        placeholders.push("?");
+        params.push(variant_id || null);
+      }
+
+      if (category_id !== undefined) {
+        fields.push("category_id");
+        placeholders.push("?");
+        params.push(category_id || null);
+      }
+
+      const query = `INSERT INTO product_media (${fields.join(
+        ", "
+      )}) VALUES (${placeholders.join(", ")})`;
+
+      const [result] = await dbConnection.execute(query, params);
 
       return {
         mediaId: result.insertId,
@@ -108,7 +151,7 @@ const mediaModel = {
 
       // ✅ Check if media exists
       const [existingMedia] = await connection.execute(
-        `SELECT id, product_id, variant_id FROM product_media WHERE id = ? AND status != 'deleted'`,
+        `SELECT id, product_id, variant_id, category_id FROM product_media WHERE id = ? AND status != 'deleted'`,
         [id]
       );
 
@@ -119,7 +162,7 @@ const mediaModel = {
       const fields = [];
       const values = [];
 
-      // ✅ Only update provided fields with validation
+      // ✅ Only update provided fields with validation, ensuring no undefined
       if (data.url !== undefined && data.url.trim() !== "") {
         fields.push("url = ?");
         values.push(data.url.trim());
@@ -128,27 +171,56 @@ const mediaModel = {
         fields.push("type = ?");
         values.push(data.type);
       }
+      if (data.product_id !== undefined) {
+        fields.push("product_id = ?");
+        values.push(data.product_id || null);
+      }
       if (data.variant_id !== undefined) {
         fields.push("variant_id = ?");
-        values.push(data.variant_id);
+        values.push(data.variant_id || null);
+      }
+      if (data.category_id !== undefined) {
+        fields.push("category_id = ?");
+        values.push(data.category_id || null);
       }
       if (data.is_primary !== undefined) {
         // ✅ If setting as primary, unset other primary media for the scope
-        const scopeId =
-          existingMedia[0].variant_id || existingMedia[0].product_id;
-        const scopeType = existingMedia[0].variant_id ? "variant" : "product";
-        if (data.is_primary) {
-          if (scopeType === "variant") {
-            await connection.execute(
-              `UPDATE product_media SET is_primary = false WHERE variant_id = ? AND id != ?`,
-              [scopeId, id]
-            );
+        const existingRecord = existingMedia[0];
+        let scopeId, scopeType, scopeField;
+        if (data.product_id !== undefined) {
+          scopeId = data.product_id || existingRecord.product_id;
+          scopeType = "product";
+          scopeField = "product_id";
+        } else if (data.variant_id !== undefined) {
+          scopeId = data.variant_id || existingRecord.variant_id;
+          scopeType = "variant";
+          scopeField = "variant_id";
+        } else if (data.category_id !== undefined) {
+          scopeId = data.category_id || existingRecord.category_id;
+          scopeType = "category";
+          scopeField = "category_id";
+        } else {
+          // Use existing scope
+          if (existingRecord.variant_id) {
+            scopeId = existingRecord.variant_id;
+            scopeType = "variant";
+            scopeField = "variant_id";
+          } else if (existingRecord.category_id) {
+            scopeId = existingRecord.category_id;
+            scopeType = "category";
+            scopeField = "category_id";
           } else {
-            await connection.execute(
-              `UPDATE product_media SET is_primary = false WHERE product_id = ? AND id != ?`,
-              [scopeId, id]
-            );
+            scopeId = existingRecord.product_id;
+            scopeType = "product";
+            scopeField = "product_id";
           }
+        }
+
+        if (data.is_primary) {
+          await connection.execute(
+            `UPDATE product_media SET is_primary = false WHERE ${scopeField} = ? AND id != ? AND status != 'deleted'`,
+            [scopeId, id]
+          );
         }
         fields.push("is_primary = ?");
         values.push(data.is_primary);
@@ -168,14 +240,12 @@ const mediaModel = {
         };
       }
 
-      // ✅ Add updated_at timestamp
+      // ✅ Add updated_at timestamp and WHERE clause
       fields.push("updated_at = NOW()");
-      values.push(id);
-
       const query = `UPDATE product_media SET ${fields.join(
         ", "
       )} WHERE id = ?`;
-      const [result] = await connection.execute(query, values);
+      const [result] = await connection.execute(query, [...values, id]);
 
       await connection.commit();
 
