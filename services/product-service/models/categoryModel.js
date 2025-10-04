@@ -27,8 +27,8 @@ const categoryModel = {
   createCategory: async (data, storeId) => {
     try {
       const [result] = await pool.query(
-        `INSERT INTO categories (store_id, name, parent_id, slug, description, image, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO categories (store_id, name, parent_id, slug, description, status)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         [
           storeId, // ✅ Uses storeId parameter
           data.name,
@@ -38,7 +38,6 @@ const categoryModel = {
               ? data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")
               : ""),
           data.description || "",
-          data.image || "",
           data.status || "active",
         ]
       );
@@ -64,23 +63,19 @@ const categoryModel = {
   }) => {
     try {
       const offset = (page - 1) * limit;
-      const filters = [`store_id = ?`, `status != 'deleted'`];
+      const filters = [`c.store_id = ?`, `c.status != 'deleted'`];
       const values = [storeId];
 
       if (status) {
-        filters.push(`status = ?`);
+        filters.push(`c.status = ?`);
         values.push(status);
       }
-
       if (parent_id !== undefined) {
-        filters.push(`parent_id ${parent_id === "null" ? "IS NULL" : "= ?"}`);
-        if (parent_id !== "null") {
-          values.push(parent_id);
-        }
+        filters.push(`c.parent_id ${parent_id === "null" ? "IS NULL" : "= ?"}`);
+        if (parent_id !== "null") values.push(parent_id);
       }
-
       if (search) {
-        filters.push(`(name LIKE ? OR slug LIKE ?)`);
+        filters.push(`(c.name LIKE ? OR c.slug LIKE ?)`);
         values.push(`%${search}%`, `%${search}%`);
       }
 
@@ -89,17 +84,31 @@ const categoryModel = {
         : "";
 
       const [categories] = await pool.query(
-        `SELECT * FROM categories ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+        `SELECT c.*,
+              (
+                SELECT url
+                FROM product_media
+                WHERE category_id = c.id AND status != 'deleted'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM categories c
+       ${whereClause}
+       ORDER BY c.created_at DESC
+       LIMIT ? OFFSET ?`,
         [...values, Number(limit), Number(offset)]
       );
 
       const [[{ count }]] = await pool.query(
-        `SELECT COUNT(*) AS count FROM categories ${whereClause}`,
+        `SELECT COUNT(*) AS count FROM categories c ${whereClause}`,
         values
       );
 
       return {
-        categories,
+        categories: categories.map((c) => ({
+          ...c,
+          image_url: c.image_url || null,
+        })),
         pagination: {
           total: count,
           page: Number(page),
@@ -113,26 +122,50 @@ const categoryModel = {
     }
   },
 
+  // categoryModel.getCategoryById — add category-level image_url
   getCategoryById: async (id) => {
     try {
       const [categories] = await pool.query(
-        `SELECT * FROM categories WHERE id = ? AND status != 'deleted'`,
+        `SELECT c.*,
+              (
+                SELECT url
+                FROM product_media
+                WHERE category_id = c.id AND status != 'deleted'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM categories c
+       WHERE c.id = ? AND c.status != 'deleted'
+       LIMIT 1`,
         [id]
       );
-      return categories[0] || null;
+      const cat = categories[0] || null;
+      return cat ? { ...cat, image_url: cat.image_url || null } : null;
     } catch (error) {
       console.error("❌ Error in getCategoryById model:", error);
       throw error;
     }
   },
 
+  // categoryModel.getCategoryByIdWithStore — add category-level image_url
   getCategoryByIdWithStore: async (id, storeId) => {
     try {
       const [rows] = await pool.query(
-        `SELECT * FROM categories WHERE id = ? AND store_id = ? AND status != 'deleted'`,
+        `SELECT c.*,
+              (
+                SELECT url
+                FROM product_media
+                WHERE category_id = c.id AND status != 'deleted'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM categories c
+       WHERE c.id = ? AND c.store_id = ? AND c.status != 'deleted'
+       LIMIT 1`,
         [id, storeId]
       );
-      return rows[0] || null;
+      const cat = rows[0] || null;
+      return cat ? { ...cat, image_url: cat.image_url || null } : null;
     } catch (error) {
       console.error("❌ Error in getCategoryByIdWithStore model:", error);
       throw error;
@@ -162,11 +195,6 @@ const categoryModel = {
       if (data.description !== undefined) {
         fields.push("description = ?");
         values.push(data.description);
-      }
-
-      if (data.image !== undefined) {
-        fields.push("image = ?");
-        values.push(data.image);
       }
 
       if (data.status !== undefined) {

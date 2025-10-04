@@ -34,12 +34,21 @@ const variantModel = {
   getVariantBySKU: async (product_id, sku) => {
     try {
       const [rows] = await pool.execute(
-        `SELECT * FROM product_variants
-         WHERE product_id = ? AND sku = ? AND status != 'deleted'
-         LIMIT 1`,
+        `SELECT v.*,
+              (
+                SELECT url
+                FROM product_media
+                WHERE variant_id = v.id AND status != 'deleted'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM product_variants v
+       WHERE v.product_id = ? AND v.sku = ? AND v.status != 'deleted'
+       LIMIT 1`,
         [product_id, sku]
       );
-      return rows[0] || null;
+      const row = rows[0] || null;
+      return row ? { ...row, image_url: row.image_url || null } : null;
     } catch (error) {
       console.error("❌ Error in getVariantBySKU:", error);
       throw error;
@@ -52,14 +61,21 @@ const variantModel = {
   getVariantsByProductId: async (productId, limit = 50, offset = 0) => {
     try {
       const [variants] = await pool.execute(
-        `SELECT id, product_id, sku, price, weight, status, created_at, updated_at
-         FROM product_variants 
-         WHERE product_id = ? AND status != 'deleted'
-         ORDER BY created_at DESC
-         LIMIT ? OFFSET ?`,
+        `SELECT v.*,
+              (
+                SELECT url
+                FROM product_media
+                WHERE variant_id = v.id AND status != 'deleted'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM product_variants v
+       WHERE v.product_id = ? AND v.status != 'deleted'
+       ORDER BY v.created_at DESC
+       LIMIT ? OFFSET ?`,
         [productId, limit, offset]
       );
-      return variants;
+      return variants.map((v) => ({ ...v, image_url: v.image_url || null }));
     } catch (error) {
       console.error("❌ Error fetching variants by product ID:", error);
       throw error;
@@ -72,12 +88,21 @@ const variantModel = {
   getVariantById: async (id) => {
     try {
       const [variants] = await pool.execute(
-        `SELECT * FROM product_variants 
-         WHERE id = ? AND status != 'deleted'
-         LIMIT 1`,
+        `SELECT v.*,
+              (
+                SELECT url
+                FROM product_media
+                WHERE variant_id = v.id AND status != 'deleted'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM product_variants v
+       WHERE v.id = ? AND v.status != 'deleted'
+       LIMIT 1`,
         [id]
       );
-      return variants[0] || null;
+      const row = variants[0] || null;
+      return row ? { ...row, image_url: row.image_url || null } : null;
     } catch (error) {
       console.error("❌ Error fetching variant by ID:", error);
       throw error;

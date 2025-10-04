@@ -100,36 +100,39 @@ const productModel = {
     }
   },
 
-  // ✅ ENHANCED: Complete getProductByUUID with variants, attributes, and media
+  // ✅ ENHANCED: Complete getProductByUUID with image_url, variants, attributes, and media
   getProductByUUID: async (uuid) => {
     try {
-      // Get product basic info with category and vendor names
       const [productRows] = await pool.execute(
-        `SELECT p.*, c.name AS category_name, v.name AS vendor_name
-         FROM products p
-         LEFT JOIN categories c ON p.category_id = c.id
-         LEFT JOIN vendors v ON p.vendor_id = v.id
-         WHERE p.uuid = ? AND p.is_deleted = FALSE
-         LIMIT 1`,
+        `SELECT p.*, c.name AS category_name, v.name AS vendor_name,
+              (
+                SELECT url
+                FROM product_media
+                WHERE product_id = p.id AND status = 'active'
+                ORDER BY is_primary DESC, id ASC
+                LIMIT 1
+              ) AS image_url
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN vendors v ON p.vendor_id = v.id
+       WHERE p.uuid = ? AND p.is_deleted = FALSE
+       LIMIT 1`,
         [uuid]
       );
-
       if (!productRows.length) return null;
       const product = productRows[0];
 
-      // Get variants with their attributes in a single query
       const [variantAttributeRows] = await pool.execute(
         `SELECT 
-           pv.id, pv.sku, pv.price, pv.weight, pv.status,
-           pa.id AS attribute_id, pa.attribute_name, pa.attribute_value, pa.unit
-         FROM product_variants pv
-         LEFT JOIN product_attributes pa ON pv.id = pa.variant_id AND pa.status != 'deleted'
-         WHERE pv.product_id = ? AND pv.status != 'deleted'
-         ORDER BY pv.id, pa.id`,
+         pv.id, pv.sku, pv.price, pv.weight, pv.status,
+         pa.id AS attribute_id, pa.attribute_name, pa.attribute_value, pa.unit
+       FROM product_variants pv
+       LEFT JOIN product_attributes pa ON pv.id = pa.variant_id AND pa.status != 'deleted'
+       WHERE pv.product_id = ? AND pv.status != 'deleted'
+       ORDER BY pv.id, pa.id`,
         [product.id]
       );
 
-      // Group attributes by variant
       const variantMap = {};
       variantAttributeRows.forEach((row) => {
         if (!variantMap[row.id]) {
@@ -142,8 +145,6 @@ const productModel = {
             attributes: [],
           };
         }
-
-        // Add attribute if it exists
         if (row.attribute_id) {
           variantMap[row.id].attributes.push({
             id: row.attribute_id,
@@ -153,19 +154,19 @@ const productModel = {
           });
         }
       });
-
       const variants = Object.values(variantMap);
 
-      // Get media
       const [mediaRows] = await pool.execute(
         `SELECT * FROM product_media 
-         WHERE product_id = ? AND status = 'active' 
-         ORDER BY is_primary DESC, created_at ASC`,
+       WHERE product_id = ? AND status = 'active' 
+       ORDER BY is_primary DESC, created_at ASC`,
         [product.id]
       );
 
       return {
         ...product,
+        image_url:
+          product.image_url || (mediaRows.length ? mediaRows[0].url : null), // product image only
         variants,
         media: mediaRows,
       };
@@ -227,9 +228,21 @@ const productModel = {
   },
 
   // ✅ Get Product by ID
+  // ✅ Get Product by ID with primary-first image_url
   getProductById: async (id) => {
     const [rows] = await pool.execute(
-      `SELECT * FROM products WHERE id = ? AND is_deleted = FALSE`,
+      `SELECT 
+       p.*,
+       (
+         SELECT url 
+         FROM product_media 
+         WHERE product_id = p.id AND status = 'active' 
+         ORDER BY is_primary DESC, id ASC 
+         LIMIT 1
+       ) AS image_url
+     FROM products p
+     WHERE p.id = ? AND p.is_deleted = FALSE
+     LIMIT 1`,
       [id]
     );
 
@@ -264,33 +277,38 @@ const productModel = {
     try {
       const values = [storeId];
       let whereClause = `WHERE p.store_id = ? AND p.is_deleted = 0`;
-
       if (filters.name) {
         whereClause += ` AND p.name LIKE ?`;
         values.push(`%${filters.name}%`);
       }
 
-      // Total count for pagination
       const countQuery = `
-        SELECT COUNT(*) AS total
-        FROM products p
-        ${whereClause}
-      `;
+      SELECT COUNT(*) AS total
+      FROM products p
+      ${whereClause}
+    `;
       const [countResult] = await pool.execute(countQuery, values);
       const totalItems = countResult[0].total;
 
-      // Main product fetch
+      // Keep your original fetch; do not alter joins/filters/order
       const productQuery = `
-        SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
-               c.name AS category_name,
-               v.name AS vendor_name
-        FROM products p
-        LEFT JOIN categories c ON p.category_id = c.id
-        LEFT JOIN vendors v ON p.vendor_id = v.id
-        ${whereClause}
-        ORDER BY p.created_at DESC
-        LIMIT ? OFFSET ?
-      `;
+      SELECT p.id, p.uuid, p.name, p.slug, p.description, p.status, p.category_id, p.vendor_id,
+             c.name AS category_name,
+             v.name AS vendor_name,
+             (
+               SELECT url
+               FROM product_media
+               WHERE product_id = p.id AND status = 'active'
+               ORDER BY is_primary DESC, id ASC
+               LIMIT 1
+             ) AS image_url
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      LEFT JOIN vendors v ON p.vendor_id = v.id
+      ${whereClause}
+      ORDER BY p.created_at DESC
+      LIMIT ? OFFSET ?
+    `;
       const [products] = await pool.execute(productQuery, [
         ...values,
         limit,
@@ -300,80 +318,69 @@ const productModel = {
 
       const productIds = products.map((p) => p.id);
 
-      // ✅ Batch fetch variants
+      // Variants, attributes, inventory — unchanged
       const [variants] = await pool.execute(
         `SELECT id, product_id, sku, price, weight
-         FROM product_variants
-         WHERE product_id IN (${productIds
-           .map(() => "?")
-           .join(",")}) AND status != 'deleted'`,
+       FROM product_variants
+       WHERE product_id IN (${productIds
+         .map(() => "?")
+         .join(",")}) AND status != 'deleted'`,
         productIds
       );
-
       const variantIds = variants.map((v) => v.id);
 
-      // ✅ Batch fetch attributes
       const [attributes] = variantIds.length
         ? await pool.execute(
             `SELECT variant_id, attribute_name, attribute_value, unit
-             FROM product_attributes
-             WHERE variant_id IN (${variantIds
-               .map(() => "?")
-               .join(",")}) AND status != 'deleted'`,
+           FROM product_attributes
+           WHERE variant_id IN (${variantIds
+             .map(() => "?")
+             .join(",")}) AND status != 'deleted'`,
             variantIds
           )
         : [[]];
 
-      // ✅ Batch fetch inventory
       const [inventories] = variantIds.length
         ? await pool.execute(
             `SELECT variant_id, store_type, SUM(stock_in) AS stock_in, SUM(stock_out) AS stock_out
-             FROM product_inventory
-             WHERE variant_id IN (${variantIds.map(() => "?").join(",")})
-             GROUP BY variant_id, store_type`,
+           FROM product_inventory
+           WHERE variant_id IN (${variantIds.map(() => "?").join(",")})
+           GROUP BY variant_id, store_type`,
             variantIds
           )
         : [[]];
 
-      // 🧩 Group attributes by variant_id
       const attrMap = {};
-      attributes.forEach((attr) => {
-        if (!attrMap[attr.variant_id]) attrMap[attr.variant_id] = [];
-        attrMap[attr.variant_id].push(attr);
+      attributes.forEach((a) => {
+        if (!attrMap[a.variant_id]) attrMap[a.variant_id] = [];
+        attrMap[a.variant_id].push(a);
       });
 
-      // 🧩 Group inventory by variant_id
-      const inventoryMap = {};
+      const invMap = {};
       inventories.forEach((inv) => {
-        if (!inventoryMap[inv.variant_id]) inventoryMap[inv.variant_id] = [];
-        inventoryMap[inv.variant_id].push({
+        if (!invMap[inv.variant_id]) invMap[inv.variant_id] = [];
+        invMap[inv.variant_id].push({
           store_type: inv.store_type,
           stock_in: inv.stock_in,
           stock_out: inv.stock_out,
         });
       });
 
-      // 🧩 Group variants by product_id and attach attributes & inventory
       const variantMap = {};
-      variants.forEach((variant) => {
-        variant.attributes = attrMap[variant.id] || [];
-        variant.inventory = inventoryMap[variant.id] || [];
-
-        if (!variantMap[variant.product_id])
-          variantMap[variant.product_id] = [];
-        variantMap[variant.product_id].push(variant);
+      variants.forEach((v) => {
+        v.attributes = attrMap[v.id] || [];
+        v.inventory = invMap[v.id] || [];
+        if (!variantMap[v.product_id]) variantMap[v.product_id] = [];
+        variantMap[v.product_id].push(v);
       });
 
-      // 🔁 Attach variants to each product
-      const fullProducts = products.map((product) => ({
-        ...product,
-        variants: variantMap[product.id] || [],
+      const fullProducts = products.map((p) => ({
+        ...p,
+        image_url: p.image_url || null, // product-level image only
+        variants: variantMap[p.id] || [],
       }));
 
-      return {
-        products: fullProducts,
-        totalItems,
-      };
+      return { products: fullProducts, totalItems };
     } catch (error) {
       console.error("❌ Error in getAllProducts:", error);
       throw error;
@@ -381,9 +388,11 @@ const productModel = {
   },
 
   getProductWithDetails: async (productId) => {
+    // Base details + primary-first image_url
     const [rows] = await pool.execute(
       `
     SELECT 
+      p.id,
       p.uuid AS product_uuid,
       p.name AS product_name,
       s.name AS store_name,
@@ -405,7 +414,25 @@ const productModel = {
       [productId]
     );
 
-    return rows[0] || null;
+    const base = rows[0] || null;
+    if (!base) return null;
+
+    // Optional: include full media list, primary first
+    const [mediaRows] = await pool.execute(
+      `SELECT id, url, type, is_primary, status, created_at
+     FROM product_media 
+     WHERE product_id = ? AND status = 'active'
+     ORDER BY is_primary DESC, created_at ASC`,
+      [base.id]
+    );
+
+    // Return without internal id
+    // eslint-disable-next-line no-unused-vars
+    const { id, ...rest } = base;
+    return {
+      ...rest,
+      media: mediaRows,
+    };
   },
 
   searchProductsWithInventoryByName: async (storeId, name) => {

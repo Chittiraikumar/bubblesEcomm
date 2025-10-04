@@ -19,9 +19,7 @@ const categoryController = {
   createCategory: async (req, res) => {
     try {
       const data = req.body;
-      if (req.file) {
-        data.image = req.file.filename;
-      }
+
       const { storeId } = req.user;
       // Validation
       if (!data.name || !data.name.trim()) {
@@ -206,9 +204,7 @@ const categoryController = {
     try {
       const { id } = req.params;
       const data = req.body;
-      if (req.file) {
-        data.image = req.file.filename;
-      }
+
       const { storeId } = req.user;
 
       // Validate ID
@@ -552,7 +548,7 @@ const categoryController = {
                   .replace(/[^a-z0-9]+/g, "-")
                   .replace(/^-|-$/g, ""),
             description: row.description ? row.description.trim() : "",
-            image: row.image ? row.image.trim() : "",
+
             status:
               row.status &&
               ["active", "inactive"].includes(row.status.toLowerCase())

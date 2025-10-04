@@ -155,7 +155,6 @@ CREATE TABLE categories (
   parent_id INT DEFAULT NULL,
   slug VARCHAR(255) UNIQUE,
   description TEXT,
-  image VARCHAR(500),
   status ENUM('active', 'inactive', 'deleted') DEFAULT 'active',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
