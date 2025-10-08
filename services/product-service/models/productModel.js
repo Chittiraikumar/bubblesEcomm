@@ -100,18 +100,17 @@ const productModel = {
     }
   },
 
-  // ✅ ENHANCED: Complete getProductByUUID with image_url, variants, attributes, and media
+  // ✅ ENHANCED: Complete getProductByUUID with image_url, variants, attributes, and formatted media
+  // ✅ ENHANCED: Complete getProductByUUID with variants, attributes, and formatted media (no image_url fields)
   getProductByUUID: async (uuid) => {
     try {
+      // 1) Product basic info (remove image_url subquery)
       const [productRows] = await pool.execute(
-        `SELECT p.*, c.name AS category_name, v.name AS vendor_name,
-              (
-                SELECT url
-                FROM product_media
-                WHERE product_id = p.id AND status = 'active'
-                ORDER BY is_primary DESC, id ASC
-                LIMIT 1
-              ) AS image_url
+        `SELECT 
+         p.id, p.uuid, p.name, p.slug, p.description, p.status, 
+         p.category_id, p.vendor_id, p.store_id, p.is_deleted, p.deleted_at,
+         c.name AS category_name, 
+         v.name AS vendor_name
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        LEFT JOIN vendors v ON p.vendor_id = v.id
@@ -122,12 +121,14 @@ const productModel = {
       if (!productRows.length) return null;
       const product = productRows[0];
 
+      // 2) Variants + attributes
       const [variantAttributeRows] = await pool.execute(
         `SELECT 
          pv.id, pv.sku, pv.price, pv.weight, pv.status,
          pa.id AS attribute_id, pa.attribute_name, pa.attribute_value, pa.unit
        FROM product_variants pv
-       LEFT JOIN product_attributes pa ON pv.id = pa.variant_id AND pa.status != 'deleted'
+       LEFT JOIN product_attributes pa 
+         ON pv.id = pa.variant_id AND pa.status != 'deleted'
        WHERE pv.product_id = ? AND pv.status != 'deleted'
        ORDER BY pv.id, pa.id`,
         [product.id]
@@ -143,6 +144,7 @@ const productModel = {
             weight: row.weight,
             status: row.status,
             attributes: [],
+            images: [], // will populate below, no image_url field
           };
         }
         if (row.attribute_id) {
@@ -156,19 +158,75 @@ const productModel = {
       });
       const variants = Object.values(variantMap);
 
+      // 3) Product-level media (all active, primary first)
       const [mediaRows] = await pool.execute(
-        `SELECT * FROM product_media 
+        `SELECT id, product_id, variant_id, category_id, url, is_primary, type, status
+       FROM product_media 
        WHERE product_id = ? AND status = 'active' 
-       ORDER BY is_primary DESC, created_at ASC`,
+       ORDER BY is_primary DESC, id ASC`,
         [product.id]
       );
 
+      // Build product images array
+      const productImages = mediaRows.map((m) => ({
+        id: m.id,
+        url: m.url,
+        type: m.type,
+        is_primary: !!m.is_primary,
+      }));
+
+      // 4) Variant-level images (batch, primary first)
+      if (variants.length) {
+        const variantIds = variants.map((v) => v.id);
+        const [variantMediaRows] = await pool.execute(
+          `SELECT id, variant_id, url, is_primary, type
+         FROM product_media
+         WHERE variant_id IN (${variantIds.map(() => "?").join(",")}) 
+           AND status = 'active'
+         ORDER BY is_primary DESC, id ASC`,
+          variantIds
+        );
+
+        // Map: variant_id -> images[]
+        const vImagesMap = {};
+        for (const m of variantMediaRows) {
+          if (!vImagesMap[m.variant_id]) vImagesMap[m.variant_id] = [];
+          vImagesMap[m.variant_id].push({
+            id: m.id,
+            url: m.url,
+            type: m.type,
+            is_primary: !!m.is_primary,
+          });
+        }
+
+        variants.forEach((v) => {
+          v.images = vImagesMap[v.id] || [];
+        });
+      }
+
+      // 5) Final structured response (no image_url fields, only images arrays)
       return {
-        ...product,
-        image_url:
-          product.image_url || (mediaRows.length ? mediaRows[0].url : null), // product image only
-        variants,
-        media: mediaRows,
+        uuid: product.uuid,
+        name: product.name,
+        slug: product.slug,
+        description: product.description,
+        status: product.status,
+        store_id: product.store_id,
+        category: {
+          id: product.category_id,
+          name: product.category_name,
+        },
+        vendor: {
+          id: product.vendor_id,
+          name: product.vendor_name,
+        },
+        images: productImages, // all product images, no image_url
+        variants, // each variant contains only images array, no image_url
+        meta: {
+          id: product.id,
+          is_deleted: !!product.is_deleted,
+          deleted_at: product.deleted_at,
+        },
       };
     } catch (error) {
       console.error("❌ Error in getProductByUUID:", error);
