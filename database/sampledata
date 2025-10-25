@@ -1,4 +1,4 @@
-USE im_product_db;
+USE im_auth_db;
 
 -- Insert Roles
 INSERT INTO roles (name) VALUES ('owner'), ('admin'), ('manager'), ('employee'), ('customer');
