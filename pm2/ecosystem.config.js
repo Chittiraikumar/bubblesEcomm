@@ -24,13 +24,14 @@ module.exports = {
     },
     {
       name: "gateway-service",
-      script: "./services/gateway-service/server.js",
+      script: "./services/gateway-service/server.js",  // CORRECT - from root
       instances: "1",
-      exec_mode: "cluster",
-      watch: true,
+      exec_mode: "fork",
+      watch: false,
+      ignore_watch: ["node_modules", "logs", "*.log"],  // Added ignore
       env: {
         NODE_ENV: "development",
-        PORT: 5001,
+        PORT: 4000,
       },
     },
     {
